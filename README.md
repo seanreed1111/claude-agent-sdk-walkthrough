@@ -15,6 +15,7 @@ This repo builds an agent, `dep-doctor`, that reads a project's `pyproject.toml`
 | Python | 3.12+ | Modern typing (`Protocol`, `match`), tested on 3.12, 3.13 and 3.14 |
 | [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop; bundles the Claude Code CLI 2.1.353, so no Node install |
 | anyio | 4.16.0 | The async runtime the SDK uses |
+| httpx2 | 2.18.1 | Async HTTP for the PyPI lookups, with a mock transport for offline tests |
 | pydantic | 2.14.4 | Typed, validated data |
 | pydantic-settings | 2.16.4 | All configuration in one typed object, read once at startup |
 | uv | 0.14.0 | Installs, locks and runs everything |
@@ -32,13 +33,13 @@ Each branch holds the finished code for that part. `main` holds the final state.
 |---|---|---|---|
 | 1 | [`part-1-first-agent`](../../tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
 | 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
-| 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | In progress |
+| 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | Done |
 | 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | In progress |
 | 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | In progress |
 
-## How it works (part 2)
+## How it works (part 3)
 
-The agent now works inside the audited project and reads it with two built-in tools, Read and Glob. Every tool call passes a permission gate first: a `PreToolUse` hook blocks any `.env` file and anything outside the project, and a `can_use_tool` callback applies the same policy to calls that still need approval.
+The model's idea of "latest version" is stale, so the agent gets a custom tool, `pypi_latest_version`, that asks PyPI. The tool is a plain async Python function, turned into an MCP tool with `@tool` and served by an in-process MCP server: no subprocess and no extra network hop. The file reads from part 2 still pass the same permission gate.
 
 ```mermaid
 flowchart LR
@@ -48,22 +49,20 @@ flowchart LR
     O --> Q["query() / ClaudeSDKClient"]
     Q --> C[bundled Claude Code CLI]
     C <--> M[Claude model]
-    M -- tool call --> H{PreToolUse hook}
-    H -- deny .env / outside --> M
-    H -- no opinion --> P{rules and mode}
-    P -- needs approval --> CB{can_use_tool}
-    P -- read inside cwd --> T[Read / Glob]
-    CB -- allow --> T
-    CB -- deny --> M
-    T -- result --> M
+    M -- Read / Glob --> G{hook, rules, can_use_tool}
+    G --> T[Read / Glob]
+    M -- mcp__deps__pypi_latest_version --> D
+    subgraph py [your Python process]
+      D[in-process MCP server 'deps'] --> I[PackageIndex: PyPIIndex]
+    end
+    I -- httpx2 --> P[(pypi.org JSON API)]
     C -- messages --> R[render_message]
 ```
 
-- [`src/dep_doctor/permissions.py`](src/dep_doctor/permissions.py) holds `path_policy`, one pure function that both the hook and the callback use.
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) sets `cwd`, `tools=["Read", "Glob"]`, `permission_mode="default"`, the hook and the callback. Read and Glob get no `allowed_tools` entry, because a bare entry auto-approves the tool and `can_use_tool` is never asked.
-- Grep is left out: one Grep call searches file contents, so it could print a secret without naming the file.
-- [`examples/sample-project/.env`](examples/sample-project/.env) is a decoy holding a fake token, so the hook has something real to block.
-- [`src/dep_doctor/runner.py`](src/dep_doctor/runner.py) wraps `query()` behind an `AgentRunner` Protocol, and [`src/dep_doctor/keys.py`](src/dep_doctor/keys.py) defines `ApiKeyProvider`, as in part 1.
+- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) defines the tool with `@tool` and bundles it with `create_sdk_mcp_server(name="deps", ...)`. Failures go back to the model as results with `is_error`, not exceptions.
+- [`src/dep_doctor/pypi.py`](src/dep_doctor/pypi.py) puts PyPI behind a `PackageIndex` Protocol; the CLI shares one `httpx2.AsyncClient` for the whole run.
+- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) adds `mcp_servers={"deps": ...}` and `allowed_tools=["mcp__deps__pypi_latest_version"]`. The dict key, not the server's `name=`, becomes the middle of the tool name.
+- [`src/dep_doctor/permissions.py`](src/dep_doctor/permissions.py) keeps the part 2 gate for Read and Glob, and lets the agent's own `ToolSearch` (which loads deferred MCP tool definitions) through.
 
 ## Setup
 

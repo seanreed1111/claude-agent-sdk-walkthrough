@@ -2,6 +2,7 @@
 
 This file grows in every part of the walkthrough.
 Part 2: the agent reads the project itself with Read and Glob, behind a permission gate.
+Part 3: a custom pypi_latest_version tool, served as an in-process MCP server.
 """
 
 from __future__ import annotations
@@ -15,10 +16,15 @@ from dep_doctor.config import Settings
 from dep_doctor.keys import ApiKeyProvider
 from dep_doctor.permissions import ALLOWED_TOOLS, make_can_use_tool, make_secret_file_hook
 from dep_doctor.prompts import SYSTEM_PROMPT
+from dep_doctor.pypi import PackageIndex
+from dep_doctor.tools import PYPI_TOOL, SERVER_KEY, make_deps_server
 
 
 def build_options(
-    settings: Settings, project_dir: Path, key_provider: ApiKeyProvider
+    settings: Settings,
+    project_dir: Path,
+    key_provider: ApiKeyProvider,
+    index: PackageIndex,
 ) -> ClaudeAgentOptions:
     """Options for one audit run, built from settings and an API key provider."""
     key = key_provider.api_key()
@@ -35,8 +41,13 @@ def build_options(
         # tools= is the list of built-in tools that exist for this agent at all.
         # Grep is left out: one Grep call could print a .env value without naming it.
         tools=list(ALLOWED_TOOLS),
-        # No allowed_tools entry for Read or Glob: a bare "Read" there auto-approves
-        # every Read, and can_use_tool would never be asked.
+        # Custom tools live on MCP servers. The dict key ("deps") becomes the middle
+        # of each tool's name: mcp__deps__pypi_latest_version.
+        mcp_servers={SERVER_KEY: make_deps_server(index)},
+        # MCP tools need an allow entry (or the callback) to run. No entry for Read or
+        # Glob: a bare "Read" here auto-approves every Read, and can_use_tool would
+        # never be asked.
+        allowed_tools=[PYPI_TOOL],
         permission_mode="default",
         hooks={"PreToolUse": [make_secret_file_hook(project_dir)]},
         can_use_tool=make_can_use_tool(project_dir),
@@ -46,6 +57,11 @@ def build_options(
         strict_mcp_config=True,
         env=env,
     )
+
+
+def _servers(options: ClaudeAgentOptions) -> dict[str, Any]:
+    # mcp_servers may also be a path to an MCP config file; we always pass a dict.
+    return dict(options.mcp_servers) if isinstance(options.mcp_servers, dict) else {}
 
 
 def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
@@ -63,6 +79,9 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
             for event, matchers in (options.hooks or {}).items()
         },
         "can_use_tool": options.can_use_tool is not None,
+        "mcp_servers": {
+            name: config.get("type", "stdio") for name, config in _servers(options).items()
+        },
         "setting_sources": options.setting_sources,
         "strict_mcp_config": options.strict_mcp_config,
         "api_key": "set" if options.env.get("ANTHROPIC_API_KEY") else "not set (uses claude login)",

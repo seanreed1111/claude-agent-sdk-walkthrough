@@ -1,0 +1,53 @@
+"""Custom tools, served to the agent as an in-process MCP server.
+
+``@tool`` turns an async function into an MCP tool, and ``create_sdk_mcp_server``
+bundles tools into a server that runs inside this Python process: no subprocess,
+no network hop. The agent sees each tool as ``mcp__<server key>__<tool name>``.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from claude_agent_sdk import McpSdkServerConfig, ToolAnnotations, create_sdk_mcp_server, tool
+
+from dep_doctor.pypi import PackageIndex, PackageIndexError, PackageNotFound
+
+SERVER_KEY = "deps"
+PYPI_TOOL = f"mcp__{SERVER_KEY}__pypi_latest_version"
+
+PACKAGE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"name": {"type": "string", "description": "PyPI package name"}},
+    "required": ["name"],
+}
+
+
+def _text(text: str, *, is_error: bool = False) -> dict[str, Any]:
+    result: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
+    if is_error:
+        result["is_error"] = True
+    return result
+
+
+def make_deps_server(index: PackageIndex) -> McpSdkServerConfig:
+    """Build the in-process server. The index is injected, so tests pass a fake."""
+
+    @tool(
+        "pypi_latest_version",
+        "Return the latest released version of a Python package on PyPI.",
+        PACKAGE_SCHEMA,
+        annotations=ToolAnnotations(readOnlyHint=True),
+    )
+    async def pypi_latest_version(args: dict[str, Any]) -> dict[str, Any]:
+        name = str(args["name"])
+        try:
+            version = await index.latest_version(name)
+        except PackageNotFound:
+            # Errors go back to the model as a tool result it can reason about.
+            return _text(f"{name} was not found on PyPI.", is_error=True)
+        except PackageIndexError as exc:
+            return _text(f"Could not look up {name}: {exc}", is_error=True)
+        return _text(f"{name} {version}")
+
+    return create_sdk_mcp_server(name=SERVER_KEY, version="1.0.0", tools=[pypi_latest_version])

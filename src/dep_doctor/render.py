@@ -22,6 +22,14 @@ def _short(value: Any, limit: int = 120) -> str:
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
+# Calls the agent makes on its own behalf, not steps of the audit.
+_LABELS = {"ToolSearch": "ToolSearch (finding deferred MCP tools)"}
+
+
+def _label(block: ToolUseBlock) -> str:
+    return _LABELS.get(block.name, block.name)
+
+
 def render_message(message: Message, out: TextIO) -> None:
     """Write a human-readable line (or block) for one message from the agent loop."""
     match message:
@@ -39,7 +47,7 @@ def render_message(message: Message, out: TextIO) -> None:
                 if isinstance(block, TextBlock):
                     print(block.text, file=out)
                 elif isinstance(block, ToolUseBlock):
-                    print(f"[tool call] {block.name} {_short(block.input)}", file=out)
+                    print(f"[tool call] {_label(block)} {_short(block.input)}", file=out)
         case UserMessage(content=list() as blocks):
             for block in blocks:
                 if isinstance(block, ToolResultBlock):
