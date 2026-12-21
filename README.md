@@ -76,6 +76,7 @@ Give it your key in one of three ways:
 ```python
 from pydantic import SecretStr
 
+
 class KeyringProvider:
     def api_key(self) -> SecretStr | None:
         return SecretStr(my_keyring.get("anthropic"))
