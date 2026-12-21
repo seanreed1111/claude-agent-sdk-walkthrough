@@ -14,15 +14,16 @@ SAMPLE = Path(__file__).parents[2] / "examples" / "sample-project"
 pytestmark = pytest.mark.anyio
 
 
-async def test_audit_pastes_pyproject_into_prompt() -> None:
+async def test_audit_lets_the_agent_read_the_project() -> None:
     args = _parser().parse_args(["audit", str(SAMPLE)])
     runner = FakeRunner([text_message("done"), result_message()])
     code = await run_audit(
         args, make_settings(), StaticKeyProvider(FAKE_KEY), runner, io.StringIO()
     )
     assert code == 0
-    prompt, _ = runner.calls[0]
-    assert "requests==2.25.0" in prompt
+    prompt, options = runner.calls[0]
+    assert "requests==2.25.0" not in prompt  # the agent reads the file itself now
+    assert options.cwd == SAMPLE.resolve()
 
 
 async def test_print_options_needs_no_runner_call() -> None:
@@ -31,7 +32,7 @@ async def test_print_options_needs_no_runner_call() -> None:
     out = io.StringIO()
     code = await run_audit(args, make_settings(), StaticKeyProvider(FAKE_KEY), runner, out)
     assert code == 0 and runner.calls == []
-    assert json.loads(out.getvalue())["tools"] == []
+    assert json.loads(out.getvalue())["tools"] == ["Read", "Glob"]
 
 
 async def test_failed_audit_exits_1() -> None:

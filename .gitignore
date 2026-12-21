@@ -26,3 +26,6 @@ htmlcov/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# The sample project's decoy .env is a test fixture (its value contains FAKEFAKEFAKE).
+!examples/sample-project/.env

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 
 import pytest
 
@@ -22,7 +23,7 @@ pytestmark = pytest.mark.anyio
 
 @pytest.fixture
 def options():
-    return build_options(make_settings(), StaticKeyProvider(FAKE_KEY))
+    return build_options(make_settings(), Path("."), StaticKeyProvider(FAKE_KEY))
 
 
 async def test_streams_every_message_and_returns_result(options) -> None:
