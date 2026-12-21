@@ -17,6 +17,8 @@ from claude_agent_sdk import (
 from pydantic import SecretStr
 
 from dep_doctor.config import Settings
+from dep_doctor.pypi import PackageNotFound
+from osv_mcp.osv import Advisory
 
 FAKE_KEY = SecretStr("sk-ant-api03-FAKEFAKEFAKE")
 
@@ -93,8 +95,15 @@ class FakeIndex:
         self.versions = versions or {"requests": "2.33.1", "jinja2": "3.1.6"}
 
     async def latest_version(self, name: str) -> str:
-        from dep_doctor.pypi import PackageNotFound
-
         if name not in self.versions:
             raise PackageNotFound(name)
         return self.versions[name]
+
+
+class FakeVulnDB:
+    """A VulnerabilityDB with canned advisories."""
+
+    async def query(self, package: str, version: str) -> list[Advisory]:
+        if (package, version) == ("requests", "2.25.0"):
+            return [Advisory(id="GHSA-j8r2-6x86-q33q", aliases=["CVE-2023-32681"])]
+        return []

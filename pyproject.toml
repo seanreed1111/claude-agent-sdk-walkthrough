@@ -10,16 +10,17 @@ dependencies = [
     "claude-agent-sdk==0.2.200",
     "anyio==4.16.0",
     "httpx2==2.18.1",
+    "mcp==2.4.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
 ]
 
 [project.scripts]
 dep-doctor = "dep_doctor.cli:main"
+osv-mcp = "osv_mcp.__main__:main"
 
 [dependency-groups]
 dev = [
-    "mcp==2.4.0",
     "mypy==2.5.0",
     "pytest==9.2.0",
     "ruff==0.17.8",
@@ -33,7 +34,7 @@ build-backend = "uv_build"
 required-version = "==0.14.0"
 
 [tool.uv.build-backend]
-module-name = "dep_doctor"
+module-name = ["dep_doctor", "osv_mcp"]
 
 [tool.ruff]
 line-length = 100

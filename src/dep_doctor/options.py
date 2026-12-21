@@ -3,6 +3,7 @@
 This file grows in every part of the walkthrough.
 Part 2: the agent reads the project itself with Read and Glob, behind a permission gate.
 Part 3: a custom pypi_latest_version tool, served as an in-process MCP server.
+Part 4: an external MCP server (OSV.dev advisories) over stdio or HTTP.
 """
 
 from __future__ import annotations
@@ -17,7 +18,14 @@ from dep_doctor.keys import ApiKeyProvider
 from dep_doctor.permissions import ALLOWED_TOOLS, make_can_use_tool, make_secret_file_hook
 from dep_doctor.prompts import SYSTEM_PROMPT
 from dep_doctor.pypi import PackageIndex
-from dep_doctor.tools import PYPI_TOOL, SERVER_KEY, make_deps_server
+from dep_doctor.tools import (
+    OSV_SERVER_KEY,
+    OSV_TOOL,
+    PYPI_TOOL,
+    SERVER_KEY,
+    make_deps_server,
+    osv_server_config,
+)
 
 
 def build_options(
@@ -43,11 +51,17 @@ def build_options(
         tools=list(ALLOWED_TOOLS),
         # Custom tools live on MCP servers. The dict key ("deps") becomes the middle
         # of each tool's name: mcp__deps__pypi_latest_version.
-        mcp_servers={SERVER_KEY: make_deps_server(index)},
+        # An external server is just config: the CLI starts it (stdio) or connects to
+        # it (http). strict_mcp_config=True below means these are the only servers.
+        mcp_servers={
+            SERVER_KEY: make_deps_server(index),
+            OSV_SERVER_KEY: osv_server_config(settings),
+        },
         # MCP tools need an allow entry (or the callback) to run. No entry for Read or
         # Glob: a bare "Read" here auto-approves every Read, and can_use_tool would
         # never be asked.
-        allowed_tools=[PYPI_TOOL],
+        # Allow tools one by one; "mcp__osv__*" would allow every tool that server has.
+        allowed_tools=[PYPI_TOOL, OSV_TOOL],
         permission_mode="default",
         hooks={"PreToolUse": [make_secret_file_hook(project_dir)]},
         can_use_tool=make_can_use_tool(project_dir),

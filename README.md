@@ -15,6 +15,7 @@ This repo builds an agent, `dep-doctor`, that reads a project's `pyproject.toml`
 | Python | 3.12+ | Modern typing (`Protocol`, `match`), tested on 3.12, 3.13 and 3.14 |
 | [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop; bundles the Claude Code CLI 2.1.353, so no Node install |
 | anyio | 4.16.0 | The async runtime the SDK uses |
+| [mcp](https://pypi.org/project/mcp/) | 2.4.0 | The official MCP Python SDK, used to write the standalone OSV server |
 | httpx2 | 2.18.1 | Async HTTP for the PyPI lookups, with a mock transport for offline tests |
 | pydantic | 2.14.4 | Typed, validated data |
 | pydantic-settings | 2.16.4 | All configuration in one typed object, read once at startup |
@@ -34,35 +35,44 @@ Each branch holds the finished code for that part. `main` holds the final state.
 | 1 | [`part-1-first-agent`](../../tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
 | 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
 | 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | Done |
-| 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | In progress |
+| 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | Done |
 | 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | In progress |
 
-## How it works (part 3)
+## How it works (part 4)
 
-The model's idea of "latest version" is stale, so the agent gets a custom tool, `pypi_latest_version`, that asks PyPI. The tool is a plain async Python function, turned into an MCP tool with `@tool` and served by an in-process MCP server: no subprocess and no extra network hop. The file reads from part 2 still pass the same permission gate.
+Vulnerability data comes from a separate service: [`osv-mcp`](src/osv_mcp/), a small standalone MCP server that wraps the free [OSV.dev](https://osv.dev) API and works with any MCP client. By default the Claude Code CLI starts it as a subprocess and talks to it over stdio; with `DEP_DOCTOR_OSV_USES_HTTP=true` it connects to one you run yourself over streamable HTTP.
 
 ```mermaid
 flowchart LR
-    U[dep-doctor audit PATH] --> S[Settings, read once]
-    S --> O[build_options]
-    K[ApiKeyProvider] --> O
+    U[dep-doctor audit PATH] --> O[build_options]
     O --> Q["query() / ClaudeSDKClient"]
     Q --> C[bundled Claude Code CLI]
     C <--> M[Claude model]
     M -- Read / Glob --> G{hook, rules, can_use_tool}
     G --> T[Read / Glob]
-    M -- mcp__deps__pypi_latest_version --> D
-    subgraph py [your Python process]
-      D[in-process MCP server 'deps'] --> I[PackageIndex: PyPIIndex]
+    M -- mcp__deps__pypi_latest_version --> D[in-process server 'deps']
+    D -- httpx2 --> P[(pypi.org)]
+    M -- mcp__osv__query_vulnerabilities --> X
+    subgraph ext [separate process]
+      X[osv-mcp server] --> V[VulnerabilityDB: OsvDB]
     end
-    I -- httpx2 --> P[(pypi.org JSON API)]
+    C -. "stdio: starts it / http: connects" .-> X
+    V -- httpx2 --> OSV[(api.osv.dev)]
     C -- messages --> R[render_message]
 ```
 
-- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) defines the tool with `@tool` and bundles it with `create_sdk_mcp_server(name="deps", ...)`. Failures go back to the model as results with `is_error`, not exceptions.
-- [`src/dep_doctor/pypi.py`](src/dep_doctor/pypi.py) puts PyPI behind a `PackageIndex` Protocol; the CLI shares one `httpx2.AsyncClient` for the whole run.
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) adds `mcp_servers={"deps": ...}` and `allowed_tools=["mcp__deps__pypi_latest_version"]`. The dict key, not the server's `name=`, becomes the middle of the tool name.
-- [`src/dep_doctor/permissions.py`](src/dep_doctor/permissions.py) keeps the part 2 gate for Read and Glob, and lets the agent's own `ToolSearch` (which loads deferred MCP tool definitions) through.
+- [`src/osv_mcp/server.py`](src/osv_mcp/server.py) builds the server with `mcp`'s `MCPServer`; the tool's input schema comes from the function signature, and its `list[Advisory]` return value is sent as structured content.
+- [`src/osv_mcp/osv.py`](src/osv_mcp/osv.py) puts OSV.dev behind a `VulnerabilityDB` Protocol.
+- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) `osv_server_config` returns `{"type": "stdio", "command": sys.executable, "args": ["-m", "osv_mcp"]}` or `{"type": "http", "url": ...}`. It uses this interpreter rather than `uv run`, because the agent's working directory is the audited project.
+- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) allows `mcp__osv__query_vulnerabilities` by name. `strict_mcp_config=True` means these two servers are the only ones the agent sees.
+- [`src/dep_doctor/render.py`](src/dep_doctor/render.py) prints each MCP server's status from the init message and warns when one failed to start.
+
+Run the server over HTTP in a second terminal if you want to watch it:
+
+```bash
+uv run osv-mcp --http            # serves http://127.0.0.1:8765/mcp
+DEP_DOCTOR_OSV_USES_HTTP=true uv run dep-doctor audit examples/sample-project
+```
 
 ## Setup
 
