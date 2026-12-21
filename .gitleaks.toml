@@ -1,0 +1,11 @@
+# gitleaks 8.30.1 config: the default rules, plus an allowlist for test fakes.
+# Every fake secret in this repo contains FAKEFAKEFAKE, so it is never flagged.
+title = "claude-agent-sdk-walkthrough"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Deliberately fake secrets used by tests and fixtures"
+regexTarget = "match"
+regexes = ['''FAKEFAKEFAKE''']
