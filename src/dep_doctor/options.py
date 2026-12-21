@@ -51,25 +51,23 @@ def build_options(
         # tools= is the list of built-in tools that exist for this agent at all.
         # Grep is left out: one Grep call could print a .env value without naming it.
         tools=list(ALLOWED_TOOLS),
-        # Custom tools live on MCP servers. The dict key ("deps") becomes the middle
-        # of each tool's name: mcp__deps__pypi_latest_version.
-        # An external server is just config: the CLI starts it (stdio) or connects to
-        # it (http). strict_mcp_config=True below means these are the only servers.
+        # Custom tools live on MCP servers. Each dict key becomes the middle of its
+        # tools' names (mcp__deps__pypi_latest_version). "deps" runs in this process;
+        # "osv" is just config: the CLI starts it (stdio) or connects to it (http).
         mcp_servers={
             SERVER_KEY: make_deps_server(index),
             OSV_SERVER_KEY: osv_server_config(settings),
         },
-        # MCP tools need an allow entry (or the callback) to run. No entry for Read or
-        # Glob: a bare "Read" here auto-approves every Read, and can_use_tool would
-        # never be asked.
-        # Allow tools one by one; "mcp__osv__*" would allow every tool that server has.
+        # MCP tools need an allow entry to run, one by one ("mcp__osv__*" would allow
+        # every tool on that server). Read and Glob get none on purpose: a bare "Read"
+        # here would auto-approve every Read, and can_use_tool would never be asked.
         allowed_tools=[PYPI_TOOL, OSV_TOOL],
         permission_mode="default",
         hooks={"PreToolUse": [make_secret_file_hook(project_dir)]},
+        can_use_tool=make_can_use_tool(project_dir),
         # Structured output: the agent must end with JSON matching this schema. The SDK
         # validates it (JSON Schema draft-07) and retries before giving up.
         output_format={"type": "json_schema", "schema": AuditReport.model_json_schema()},
-        can_use_tool=make_can_use_tool(project_dir),
         # Ignore the reader's own ~/.claude settings, hooks, CLAUDE.md and MCP servers,
         # so everyone who runs this gets the same agent.
         setting_sources=[],

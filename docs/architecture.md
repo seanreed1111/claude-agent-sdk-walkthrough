@@ -65,12 +65,12 @@ flowchart TB
 |---|---|---|
 | `cwd` | the audited project | Read and Glob work relative to it |
 | `tools` | `["Read", "Glob"]` | The only built-in tools that exist for this agent; no Grep, Bash or Write |
-| `allowed_tools` | the two MCP tools by name (`options.py::66`) | MCP tools need an allow entry; Read and Glob deliberately get none |
+| `allowed_tools` | the two MCP tools by name (`options.py::64`) | MCP tools need an allow entry; Read and Glob deliberately get none |
 | `permission_mode` | `"default"` | Calls that need approval go to `can_use_tool` |
-| `hooks` | `PreToolUse` on `Read\|Glob` (`options.py::68`) | Runs for every call |
-| `can_use_tool` | `make_can_use_tool` (`options.py::72`) | Same policy for calls that still need approval |
-| `mcp_servers` | `deps` (in-process) and `osv` (stdio or HTTP) (`options.py::58`) | Custom and external tools |
-| `output_format` | JSON schema of `AuditReport` (`options.py::71`) | The final answer is data, not prose |
+| `hooks` | `PreToolUse` on `Read\|Glob` (`options.py::66`) | Runs for every call |
+| `can_use_tool` | `make_can_use_tool` (`options.py::67`) | Same policy for calls that still need approval |
+| `mcp_servers` | `deps` (in-process) and `osv` (stdio or HTTP) (`options.py::57`) | Custom and external tools |
+| `output_format` | JSON schema of `AuditReport` (`options.py::70`) | The final answer is data, not prose |
 | `setting_sources=[]`, `strict_mcp_config=True` | | The reader's own `~/.claude` config can't change the agent |
 | `model`, `max_turns`, `max_budget_usd` | from `Settings` | Every run has a hard cost cap |
 
