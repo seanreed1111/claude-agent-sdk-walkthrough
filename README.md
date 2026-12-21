@@ -1,3 +1,125 @@
 # claude-agent-sdk-walkthrough
 
-A dependency audit agent built step by step with the Claude Agent SDK for Python. The code lands through one pull request per part.
+A small AI agent that checks a Python project's dependencies for outdated versions and known security problems, built step by step with the Claude Agent SDK for Python as a teaching example for developers.
+
+## Why this exists
+
+Most Python projects pin their dependencies and then forget them. Old pins pile up, and some of those old versions have published security advisories. Checking them by hand is slow, so it rarely happens.
+
+This repo builds an agent, `dep-doctor`, that reads a project's `pyproject.toml` and reports what is out of date and what is risky. It is also a walkthrough of the Claude Agent SDK: the same agent grows over five parts, and each part lives on its own branch so you can read or run any stage. Every part is tested without an API key.
+
+## Tech stack at a glance
+
+| Technology | Version | Why |
+|---|---|---|
+| Python | 3.12+ | Modern typing (`Protocol`, `match`), tested on 3.12, 3.13 and 3.14 |
+| [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop; bundles the Claude Code CLI 2.1.353, so no Node install |
+| anyio | 4.16.0 | The async runtime the SDK uses |
+| pydantic | 2.14.4 | Typed, validated data |
+| pydantic-settings | 2.16.4 | All configuration in one typed object, read once at startup |
+| uv | 0.14.0 | Installs, locks and runs everything |
+| pytest | 9.2.0 | Offline tests, plus opt-in live tests |
+| ruff / mypy | 0.17.8 / 2.5.0 | Lint, format and strict type checks |
+| zizmor / gitleaks | 1.33.1 / 8.30.1 | CI checks for workflow security and committed secrets |
+
+Exact pins are in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock).
+
+## The five parts
+
+Each branch holds the finished code for that part. `main` holds the final state.
+
+| Part | Branch | What it adds | Status |
+|---|---|---|---|
+| 1 | [`part-1-first-agent`](../../tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
+| 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | In progress |
+| 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | In progress |
+| 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | In progress |
+| 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | In progress |
+
+## How it works (part 1)
+
+In part 1 the agent has no tools. The CLI pastes `pyproject.toml` into the prompt, the SDK starts the bundled Claude Code CLI as a subprocess, and every message of the agent loop streams back and is printed.
+
+```mermaid
+flowchart LR
+    U[dep-doctor audit PATH] --> S[Settings, read once]
+    S --> O[build_options]
+    K[ApiKeyProvider] --> O
+    O --> Q["query() / ClaudeSDKClient"]
+    Q --> C[bundled Claude Code CLI]
+    C <--> M[Claude model]
+    C -- messages --> R[render_message]
+    R --> T[terminal]
+```
+
+- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) builds `ClaudeAgentOptions`: no tools, no user settings, budget and turn limits.
+- [`src/dep_doctor/runner.py`](src/dep_doctor/runner.py) wraps `query()` behind an `AgentRunner` Protocol, so tests run the whole flow with a fake.
+- [`src/dep_doctor/chat.py`](src/dep_doctor/chat.py) uses `ClaudeSDKClient` to ask a follow-up question in the same session.
+- [`src/dep_doctor/keys.py`](src/dep_doctor/keys.py) defines `ApiKeyProvider`, the one way the API key gets in.
+
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/) 0.14.0 and a Claude API key (or a logged-in Claude Code account).
+
+```bash
+git clone https://github.com/seanreed1111/claude-agent-sdk-walkthrough
+cd claude-agent-sdk-walkthrough
+uv sync
+```
+
+Give it your key in one of three ways:
+
+1. An environment variable: `export ANTHROPIC_API_KEY=...`
+2. A `.env` file in the folder you run from (it is gitignored): `ANTHROPIC_API_KEY=...`
+3. Your own `ApiKeyProvider`, for a keyring or secret manager:
+
+```python
+from pydantic import SecretStr
+
+class KeyringProvider:
+    def api_key(self) -> SecretStr | None:
+        return SecretStr(my_keyring.get("anthropic"))
+```
+
+With no key at all, the bundled CLI falls back to its own `claude login`.
+
+All other settings use the `DEP_DOCTOR_` prefix, for example `DEP_DOCTOR_MODEL`, `DEP_DOCTOR_MAX_TURNS` and `DEP_DOCTOR_MAX_BUDGET_USD` (default `0.50`). See [`src/dep_doctor/config.py`](src/dep_doctor/config.py). The code never reads environment variables directly; a ruff rule and a test enforce that.
+
+## Usage
+
+```bash
+# Show the agent's options without calling Claude (no key needed)
+uv run dep-doctor audit examples/sample-project --print-options
+
+# One-shot audit with query()
+uv run dep-doctor audit examples/sample-project
+
+# Audit, then a follow-up question in the same session with ClaudeSDKClient
+uv run dep-doctor chat examples/sample-project --follow-up "Which upgrade should I do first?"
+```
+
+A run costs real money on your API key. Each run stops at `DEP_DOCTOR_MAX_BUDGET_USD`.
+
+## Testing
+
+```bash
+uv run ruff check && uv run ruff format --check
+uv run mypy
+uv run pytest            # offline: no key, no network
+```
+
+Live tests call the real API and are skipped unless you opt in:
+
+```bash
+DEP_DOCTOR_TESTS_USE_LIVE_API=true uv run pytest -m live
+```
+
+CI runs lint, types and offline tests on Python 3.12, 3.13 and 3.14, plus zizmor and gitleaks. Live tests never run in CI. Fake secrets in tests contain `FAKEFAKEFAKE`, which the gitleaks config allows.
+
+## Working on the branches
+
+Fix a bug on the earliest part branch that has it, then run [`scripts/merge-forward.sh`](scripts/merge-forward.sh) to merge it forward through every later part and into `main`. Branches are merged, never rebased, so links to older commits keep working. Issues are tracked with [beads](https://github.com/gastownhall/beads) (`bd ready`).
+
+## License
+
+[MIT](LICENSE)

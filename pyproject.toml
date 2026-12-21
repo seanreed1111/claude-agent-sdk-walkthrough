@@ -1,0 +1,65 @@
+[project]
+name = "claude-agent-sdk-walkthrough"
+version = "0.1.0"
+description = "A dependency audit agent built step by step with the Claude Agent SDK for Python."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk==0.2.200",
+    "anyio==4.16.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+]
+
+[project.scripts]
+dep-doctor = "dep_doctor.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = "==0.14.0"
+
+[tool.uv.build-backend]
+module-name = "dep_doctor"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "SIM", "RUF", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read config through dep_doctor.config.Settings, built once in cli.main()."
+"os.environb".msg = "Read config through dep_doctor.config.Settings, built once in cli.main()."
+"os.getenv".msg = "Read config through dep_doctor.config.Settings, built once in cli.main()."
+"os.getenvb".msg = "Read config through dep_doctor.config.Settings, built once in cli.main()."
+"os.putenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+"os.unsetenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["live: calls the real Claude API (costs money); opt in with DEP_DOCTOR_TESTS_USE_LIVE_API=true"]
