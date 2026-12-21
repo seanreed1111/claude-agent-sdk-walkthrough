@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TextIO
 
 import anyio
+import httpx2
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 from dep_doctor.agent import AuditFailed, audit_once
@@ -19,6 +20,7 @@ from dep_doctor.config import Settings
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
 from dep_doctor.options import build_options, describe_options
 from dep_doctor.prompts import AUDIT_PROMPT, FOLLOW_UP
+from dep_doctor.pypi import PackageIndex, PyPIIndex
 from dep_doctor.runner import AgentRunner, SdkRunner
 
 
@@ -58,10 +60,11 @@ async def run_audit(
     args: argparse.Namespace,
     settings: Settings,
     key_provider: ApiKeyProvider,
+    index: PackageIndex,
     runner: AgentRunner,
     out: TextIO,
 ) -> int:
-    options = build_options(settings, _project_dir(args.path), key_provider)
+    options = build_options(settings, _project_dir(args.path), key_provider, index)
     if args.print_options:
         print(json.dumps(describe_options(options), indent=2), file=out)
         return 0
@@ -84,14 +87,21 @@ async def run_chat(args: argparse.Namespace, options: ClaudeAgentOptions, out: T
     return 0
 
 
+async def _main(args: argparse.Namespace, settings: Settings) -> int:
+    key_provider = SettingsKeyProvider(settings)
+    # One HTTP client for the whole run, shared by every PyPI lookup.
+    async with httpx2.AsyncClient(timeout=10.0) as http:
+        index = PyPIIndex(http)
+        if args.command == "audit":
+            return await run_audit(args, settings, key_provider, index, SdkRunner(), sys.stdout)
+        options = build_options(settings, _project_dir(args.path), key_provider, index)
+        return await run_chat(args, options, sys.stdout)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     settings = Settings()  # the one place configuration is read
-    key_provider = SettingsKeyProvider(settings)
-    if args.command == "audit":
-        return anyio.run(partial(run_audit, args, settings, key_provider, SdkRunner(), sys.stdout))
-    options = build_options(settings, _project_dir(args.path), key_provider)
-    return anyio.run(partial(run_chat, args, options, sys.stdout))
+    return anyio.run(partial(_main, args, settings))
 
 
 if __name__ == "__main__":

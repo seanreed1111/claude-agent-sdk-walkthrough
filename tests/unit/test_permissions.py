@@ -42,6 +42,7 @@ def project(tmp_path: Path) -> Path:
         ("Glob", {"pattern": "../*"}, False),
         ("Glob", {"pattern": "/etc/*"}, False),
         ("Glob", {"pattern": "*", "path": "/"}, False),
+        ("ToolSearch", {"query": "pypi"}, True),
         ("Bash", {"command": "cat .env"}, False),
         ("Write", {"file_path": "x.py", "content": ""}, False),
     ],

@@ -84,3 +84,17 @@ class FakeChatClient:
 
 def result_error(subtype: str) -> ResultError:
     return ResultError("run failed", data={"subtype": subtype, "errors": ["budget reached"]})
+
+
+class FakeIndex:
+    """A PackageIndex with canned answers."""
+
+    def __init__(self, versions: dict[str, str] | None = None) -> None:
+        self.versions = versions or {"requests": "2.33.1", "jinja2": "3.1.6"}
+
+    async def latest_version(self, name: str) -> str:
+        from dep_doctor.pypi import PackageNotFound
+
+        if name not in self.versions:
+            raise PackageNotFound(name)
+        return self.versions[name]

@@ -10,6 +10,7 @@ from dep_doctor.keys import StaticKeyProvider
 from dep_doctor.options import build_options
 from tests.fakes import (
     FAKE_KEY,
+    FakeIndex,
     FakeRunner,
     init_message,
     make_settings,
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.anyio
 
 @pytest.fixture
 def options():
-    return build_options(make_settings(), Path("."), StaticKeyProvider(FAKE_KEY))
+    return build_options(make_settings(), Path("."), StaticKeyProvider(FAKE_KEY), FakeIndex())
 
 
 async def test_streams_every_message_and_returns_result(options) -> None:

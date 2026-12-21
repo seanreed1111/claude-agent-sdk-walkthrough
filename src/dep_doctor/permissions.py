@@ -26,6 +26,9 @@ from claude_agent_sdk import (
 )
 
 ALLOWED_TOOLS = ("Read", "Glob")
+# Tools the agent loop itself uses, not steps of the audit. ToolSearch loads deferred
+# MCP tool definitions; it reads no files, so the callback lets it through.
+INTERNAL_TOOLS = ("ToolSearch",)
 SECRET_PATTERNS = (".env", ".env.*", "*.env")
 
 
@@ -42,6 +45,8 @@ def _inside(project_dir: Path, candidate: str) -> bool:
 
 def path_policy(project_dir: Path, tool_name: str, tool_input: dict[str, Any]) -> str | None:
     """Return a reason to deny this tool call, or ``None`` to let it through."""
+    if tool_name in INTERNAL_TOOLS:
+        return None
     if tool_name not in ALLOWED_TOOLS:
         return f"{tool_name} is not available to this agent"
 
