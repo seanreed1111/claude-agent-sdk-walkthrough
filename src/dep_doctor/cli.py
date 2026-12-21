@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from collections.abc import Sequence
@@ -14,10 +15,11 @@ import anyio
 import httpx2
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
-from dep_doctor.agent import AuditFailed, audit_once
+from dep_doctor.agent import AuditFailed, audit
 from dep_doctor.chat import chat
 from dep_doctor.config import Settings
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
+from dep_doctor.models import AuditReport
 from dep_doctor.options import build_options, describe_options
 from dep_doctor.prompts import AUDIT_PROMPT, FOLLOW_UP
 from dep_doctor.pypi import PackageIndex, PyPIIndex
@@ -32,6 +34,9 @@ def _parser() -> argparse.ArgumentParser:
 
     audit = sub.add_parser("audit", help="one-shot audit with query()")
     audit.add_argument("path", type=Path, help="project folder containing pyproject.toml")
+    audit.add_argument(
+        "--json", type=Path, dest="json_path", help="also write the report as JSON to this file"
+    )
     audit.add_argument(
         "--print-options",
         action="store_true",
@@ -69,11 +74,29 @@ async def run_audit(
         print(json.dumps(describe_options(options), indent=2), file=out)
         return 0
     try:
-        await audit_once(runner, options, AUDIT_PROMPT, out)
+        report = await audit(runner, options, AUDIT_PROMPT, out)
     except AuditFailed as exc:
         print(f"dep-doctor: {exc}", file=sys.stderr)
         return 1
+    print_report(report, out)
+    if args.json_path is not None:
+        args.json_path.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
     return 0
+
+
+def print_report(report: AuditReport, out: TextIO) -> None:
+    """A plain-text table of the validated report."""
+    print(f"\nAudit of {report.project}", file=out)
+    header = f"{'package':<14} {'pinned':<10} {'latest':<10} {'severity':<9} advisories"
+    print(header, file=out)
+    print("-" * len(header), file=out)
+    for f in report.findings:
+        print(
+            f"{f.name:<14} {f.pinned:<10} {f.latest or '?':<10} {f.severity:<9} "
+            f"{', '.join(f.advisories) or '-'}",
+            file=out,
+        )
+    print(f"\n{report.summary}", file=out)
 
 
 async def run_chat(args: argparse.Namespace, options: ClaudeAgentOptions, out: TextIO) -> int:
@@ -95,6 +118,8 @@ async def _main(args: argparse.Namespace, settings: Settings) -> int:
         if args.command == "audit":
             return await run_audit(args, settings, key_provider, index, SdkRunner(), sys.stdout)
         options = build_options(settings, _project_dir(args.path), key_provider, index)
+        # A conversation answers in prose, so drop the report schema for chat.
+        options = dataclasses.replace(options, output_format=None)
         return await run_chat(args, options, sys.stdout)
 
 

@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from dep_doctor.keys import SettingsKeyProvider, StaticKeyProvider
+from dep_doctor.models import AuditReport
 from dep_doctor.options import build_options, describe_options
 from tests.fakes import FAKE_KEY, FakeIndex, make_settings
 
@@ -88,3 +89,12 @@ def test_part4_osv_over_http_when_the_flag_is_on() -> None:
     options = build_options(settings, PROJECT, StaticKeyProvider(FAKE_KEY), FakeIndex())
     assert isinstance(options.mcp_servers, dict)
     assert options.mcp_servers["osv"] == {"type": "http", "url": "http://127.0.0.1:9999/mcp"}
+
+
+def test_part5_final_answer_uses_the_report_schema() -> None:
+    options = build_options(make_settings(), PROJECT, StaticKeyProvider(FAKE_KEY), FakeIndex())
+    assert options.output_format == {
+        "type": "json_schema",
+        "schema": AuditReport.model_json_schema(),
+    }
+    assert describe_options(options)["output_format"] == "json_schema"

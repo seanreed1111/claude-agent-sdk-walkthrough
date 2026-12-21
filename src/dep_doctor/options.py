@@ -4,6 +4,7 @@ This file grows in every part of the walkthrough.
 Part 2: the agent reads the project itself with Read and Glob, behind a permission gate.
 Part 3: a custom pypi_latest_version tool, served as an in-process MCP server.
 Part 4: an external MCP server (OSV.dev advisories) over stdio or HTTP.
+Part 5: the final answer is a validated AuditReport, through structured output.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from claude_agent_sdk import ClaudeAgentOptions
 
 from dep_doctor.config import Settings
 from dep_doctor.keys import ApiKeyProvider
+from dep_doctor.models import AuditReport
 from dep_doctor.permissions import ALLOWED_TOOLS, make_can_use_tool, make_secret_file_hook
 from dep_doctor.prompts import SYSTEM_PROMPT
 from dep_doctor.pypi import PackageIndex
@@ -64,6 +66,9 @@ def build_options(
         allowed_tools=[PYPI_TOOL, OSV_TOOL],
         permission_mode="default",
         hooks={"PreToolUse": [make_secret_file_hook(project_dir)]},
+        # Structured output: the agent must end with JSON matching this schema. The SDK
+        # validates it (JSON Schema draft-07) and retries before giving up.
+        output_format={"type": "json_schema", "schema": AuditReport.model_json_schema()},
         can_use_tool=make_can_use_tool(project_dir),
         # Ignore the reader's own ~/.claude settings, hooks, CLAUDE.md and MCP servers,
         # so everyone who runs this gets the same agent.
@@ -96,6 +101,7 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
         "mcp_servers": {
             name: config.get("type", "stdio") for name, config in _servers(options).items()
         },
+        "output_format": (options.output_format or {}).get("type"),
         "setting_sources": options.setting_sources,
         "strict_mcp_config": options.strict_mcp_config,
         "api_key": "set" if options.env.get("ANTHROPIC_API_KEY") else "not set (uses claude login)",

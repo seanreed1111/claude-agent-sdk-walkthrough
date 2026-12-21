@@ -107,3 +107,27 @@ class FakeVulnDB:
         if (package, version) == ("requests", "2.25.0"):
             return [Advisory(id="GHSA-j8r2-6x86-q33q", aliases=["CVE-2023-32681"])]
         return []
+
+
+SAMPLE_REPORT: dict[str, Any] = {
+    "project": "sample-project",
+    "summary": "Two pins have known advisories. Upgrade requests first.",
+    "findings": [
+        {
+            "name": "requests",
+            "pinned": "2.25.0",
+            "latest": "2.33.1",
+            "advisories": ["GHSA-j8r2-6x86-q33q"],
+            "severity": "medium",
+            "recommendation": "Upgrade to 2.33.1.",
+        },
+        {
+            "name": "pyyaml",
+            "pinned": "5.3.1",
+            "latest": None,
+            "advisories": [],
+            "severity": "none",
+            "recommendation": "Check the latest release.",
+        },
+    ],
+}

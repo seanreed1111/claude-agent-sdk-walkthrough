@@ -29,7 +29,22 @@ async def test_returns_structured_advisories() -> None:
     }
 
 
-async def test_empty_package_is_an_error_result() -> None:
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"package": " ", "version": "1.0"},
+        {"package": "requests", "version": ""},
+        {"package": "requests; drop table", "version": "1.0"},
+        {"package": "requests"},
+    ],
+)
+async def test_invalid_arguments_are_error_results(arguments: dict[str, str]) -> None:
     async with Client(build_server(FakeVulnDB())) as client:
-        result = await client.call_tool("query_vulnerabilities", {"package": " ", "version": "1"})
+        result = await client.call_tool("query_vulnerabilities", arguments)
     assert result.is_error
+
+
+async def test_schema_carries_the_constraints() -> None:
+    async with Client(build_server(FakeVulnDB())) as client:
+        (tool,) = (await client.list_tools()).tools
+    assert "pattern" in tool.input_schema["properties"]["package"]
