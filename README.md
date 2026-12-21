@@ -31,14 +31,14 @@ Each branch holds the finished code for that part. `main` holds the final state.
 | Part | Branch | What it adds | Status |
 |---|---|---|---|
 | 1 | [`part-1-first-agent`](../../tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
-| 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | In progress |
+| 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
 | 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | In progress |
 | 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | In progress |
 | 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | In progress |
 
-## How it works (part 1)
+## How it works (part 2)
 
-In part 1 the agent has no tools. The CLI pastes `pyproject.toml` into the prompt, the SDK starts the bundled Claude Code CLI as a subprocess, and every message of the agent loop streams back and is printed.
+The agent now works inside the audited project and reads it with two built-in tools, Read and Glob. Every tool call passes a permission gate first: a `PreToolUse` hook blocks any `.env` file and anything outside the project, and a `can_use_tool` callback applies the same policy to calls that still need approval.
 
 ```mermaid
 flowchart LR
@@ -48,14 +48,22 @@ flowchart LR
     O --> Q["query() / ClaudeSDKClient"]
     Q --> C[bundled Claude Code CLI]
     C <--> M[Claude model]
+    M -- tool call --> H{PreToolUse hook}
+    H -- deny .env / outside --> M
+    H -- no opinion --> P{rules and mode}
+    P -- needs approval --> CB{can_use_tool}
+    P -- read inside cwd --> T[Read / Glob]
+    CB -- allow --> T
+    CB -- deny --> M
+    T -- result --> M
     C -- messages --> R[render_message]
-    R --> T[terminal]
 ```
 
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) builds `ClaudeAgentOptions`: no tools, no user settings, budget and turn limits.
-- [`src/dep_doctor/runner.py`](src/dep_doctor/runner.py) wraps `query()` behind an `AgentRunner` Protocol, so tests run the whole flow with a fake.
-- [`src/dep_doctor/chat.py`](src/dep_doctor/chat.py) uses `ClaudeSDKClient` to ask a follow-up question in the same session.
-- [`src/dep_doctor/keys.py`](src/dep_doctor/keys.py) defines `ApiKeyProvider`, the one way the API key gets in.
+- [`src/dep_doctor/permissions.py`](src/dep_doctor/permissions.py) holds `path_policy`, one pure function that both the hook and the callback use.
+- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) sets `cwd`, `tools=["Read", "Glob"]`, `permission_mode="default"`, the hook and the callback. Read and Glob get no `allowed_tools` entry, because a bare entry auto-approves the tool and `can_use_tool` is never asked.
+- Grep is left out: one Grep call searches file contents, so it could print a secret without naming the file.
+- [`examples/sample-project/.env`](examples/sample-project/.env) is a decoy holding a fake token, so the hook has something real to block.
+- [`src/dep_doctor/runner.py`](src/dep_doctor/runner.py) wraps `query()` behind an `AgentRunner` Protocol, and [`src/dep_doctor/keys.py`](src/dep_doctor/keys.py) defines `ApiKeyProvider`, as in part 1.
 
 ## Setup
 
@@ -75,6 +83,7 @@ Give it your key in one of three ways:
 
 ```python
 from pydantic import SecretStr
+
 
 class KeyringProvider:
     def api_key(self) -> SecretStr | None:

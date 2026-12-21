@@ -18,7 +18,7 @@ from dep_doctor.chat import chat
 from dep_doctor.config import Settings
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
 from dep_doctor.options import build_options, describe_options
-from dep_doctor.prompts import FOLLOW_UP, audit_prompt
+from dep_doctor.prompts import AUDIT_PROMPT, FOLLOW_UP
 from dep_doctor.runner import AgentRunner, SdkRunner
 
 
@@ -47,11 +47,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _read_pyproject(project_dir: Path) -> str:
-    pyproject = project_dir / "pyproject.toml"
-    if not pyproject.is_file():
+def _project_dir(path: Path) -> Path:
+    project_dir = path.resolve()
+    if not (project_dir / "pyproject.toml").is_file():
         raise SystemExit(f"dep-doctor: no pyproject.toml in {project_dir}")
-    return pyproject.read_text(encoding="utf-8")
+    return project_dir
 
 
 async def run_audit(
@@ -61,13 +61,12 @@ async def run_audit(
     runner: AgentRunner,
     out: TextIO,
 ) -> int:
-    options = build_options(settings, key_provider)
+    options = build_options(settings, _project_dir(args.path), key_provider)
     if args.print_options:
         print(json.dumps(describe_options(options), indent=2), file=out)
         return 0
-    prompt = audit_prompt(_read_pyproject(args.path))
     try:
-        await audit_once(runner, options, prompt, out)
+        await audit_once(runner, options, AUDIT_PROMPT, out)
     except AuditFailed as exc:
         print(f"dep-doctor: {exc}", file=sys.stderr)
         return 1
@@ -75,11 +74,10 @@ async def run_audit(
 
 
 async def run_chat(args: argparse.Namespace, options: ClaudeAgentOptions, out: TextIO) -> int:
-    prompt = audit_prompt(_read_pyproject(args.path))
     follow_ups = args.follow_ups or [FOLLOW_UP]
     try:
         async with ClaudeSDKClient(options=options) as client:
-            await chat(client, prompt, follow_ups, out)
+            await chat(client, AUDIT_PROMPT, follow_ups, out)
     except AuditFailed as exc:
         print(f"dep-doctor: {exc}", file=sys.stderr)
         return 1
@@ -92,7 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     key_provider = SettingsKeyProvider(settings)
     if args.command == "audit":
         return anyio.run(partial(run_audit, args, settings, key_provider, SdkRunner(), sys.stdout))
-    options = build_options(settings, key_provider)
+    options = build_options(settings, _project_dir(args.path), key_provider)
     return anyio.run(partial(run_chat, args, options, sys.stdout))
 
 
