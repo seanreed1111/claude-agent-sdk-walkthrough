@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from dep_doctor.keys import SettingsKeyProvider, StaticKeyProvider
@@ -66,7 +67,24 @@ def test_part3_custom_tool_on_an_in_process_server() -> None:
     options = build_options(make_settings(), PROJECT, StaticKeyProvider(FAKE_KEY), FakeIndex())
     assert isinstance(options.mcp_servers, dict)
     servers = options.mcp_servers
-    assert list(servers) == ["deps"]
     assert servers["deps"]["type"] == "sdk"
-    assert options.allowed_tools == ["mcp__deps__pypi_latest_version"]
-    assert describe_options(options)["mcp_servers"] == {"deps": "sdk"}
+    assert "mcp__deps__pypi_latest_version" in options.allowed_tools
+
+
+def test_part4_external_osv_server_over_stdio_by_default() -> None:
+    options = build_options(make_settings(), PROJECT, StaticKeyProvider(FAKE_KEY), FakeIndex())
+    assert isinstance(options.mcp_servers, dict)
+    osv = options.mcp_servers["osv"]
+    assert osv == {"type": "stdio", "command": sys.executable, "args": ["-m", "osv_mcp"]}
+    assert options.allowed_tools == [
+        "mcp__deps__pypi_latest_version",
+        "mcp__osv__query_vulnerabilities",
+    ]
+    assert describe_options(options)["mcp_servers"] == {"deps": "sdk", "osv": "stdio"}
+
+
+def test_part4_osv_over_http_when_the_flag_is_on() -> None:
+    settings = make_settings(osv_uses_http=True, osv_http_url="http://127.0.0.1:9999/mcp")
+    options = build_options(settings, PROJECT, StaticKeyProvider(FAKE_KEY), FakeIndex())
+    assert isinstance(options.mcp_servers, dict)
+    assert options.mcp_servers["osv"] == {"type": "http", "url": "http://127.0.0.1:9999/mcp"}

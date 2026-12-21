@@ -40,6 +40,11 @@ def render_message(message: Message, out: TextIO) -> None:
                 f"session={data.get('session_id')}",
                 file=out,
             )
+            for server in data.get("mcp_servers", []):
+                status = server.get("status")
+                print(f"[mcp] {server.get('name')}: {status}", file=out)
+                if status in ("failed", "needs-auth"):
+                    print(f"[warning] MCP server {server.get('name')} is {status}", file=out)
         case SystemMessage():
             pass  # other system events (status, hooks) are noise for this walkthrough
         case AssistantMessage(content=blocks):

@@ -7,14 +7,20 @@ no network hop. The agent sees each tool as ``mcp__<server key>__<tool name>``.
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 from claude_agent_sdk import McpSdkServerConfig, ToolAnnotations, create_sdk_mcp_server, tool
+from claude_agent_sdk.types import McpHttpServerConfig, McpStdioServerConfig
 
+from dep_doctor.config import Settings
 from dep_doctor.pypi import PackageIndex, PackageIndexError, PackageNotFound
 
 SERVER_KEY = "deps"
 PYPI_TOOL = f"mcp__{SERVER_KEY}__pypi_latest_version"
+
+OSV_SERVER_KEY = "osv"
+OSV_TOOL = f"mcp__{OSV_SERVER_KEY}__query_vulnerabilities"
 
 PACKAGE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -51,3 +57,17 @@ def make_deps_server(index: PackageIndex) -> McpSdkServerConfig:
         return _text(f"{name} {version}")
 
     return create_sdk_mcp_server(name=SERVER_KEY, version="1.0.0", tools=[pypi_latest_version])
+
+
+def osv_server_config(settings: Settings) -> McpStdioServerConfig | McpHttpServerConfig:
+    """How the agent reaches the external OSV MCP server.
+
+    stdio (default): the CLI starts ``python -m osv_mcp`` as its own subprocess. We use
+    this interpreter (``sys.executable``), not ``uv run osv-mcp``: the agent's cwd is
+    the audited project, where ``uv run`` would pick up that project's pyproject.toml.
+
+    HTTP: you start ``uv run osv-mcp --http`` yourself, and the CLI connects to it.
+    """
+    if settings.osv_uses_http:
+        return {"type": "http", "url": settings.osv_http_url}
+    return {"type": "stdio", "command": sys.executable, "args": ["-m", "osv_mcp"]}

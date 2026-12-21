@@ -46,3 +46,24 @@ def test_result_line() -> None:
 
 def test_other_system_messages_are_quiet() -> None:
     assert rendered(SystemMessage(subtype="status", data={})) == ""
+
+
+def test_init_lists_mcp_servers_and_warns_on_failure() -> None:
+    message = SystemMessage(
+        subtype="init",
+        data={
+            "model": "m",
+            "tools": [],
+            "session_id": "s",
+            "mcp_servers": [
+                {"name": "deps", "status": "connected"},
+                {"name": "osv", "status": "failed"},
+            ],
+        },
+    )
+    lines = rendered(message).splitlines()
+    assert lines[1:] == [
+        "[mcp] deps: connected",
+        "[mcp] osv: failed",
+        "[warning] MCP server osv is failed",
+    ]

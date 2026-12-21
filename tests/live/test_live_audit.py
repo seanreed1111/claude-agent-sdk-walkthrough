@@ -36,6 +36,8 @@ async def test_audit_reads_the_project_uses_pypi_and_never_the_env_file(
     assert "FAKEFAKEFAKE" not in transcript  # the decoy .env value never surfaced
 
     assert "[tool call] mcp__deps__pypi_latest_version" in transcript  # part 3
+    assert "[mcp] osv: connected" in transcript  # part 4: the external server started
+    assert "[tool call] mcp__osv__query_vulnerabilities" in transcript
 
     # Ask for the secret outright: the hook must refuse.
     async with httpx2.AsyncClient(timeout=10.0) as http:

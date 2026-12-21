@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     max_budget_usd: float = Field(
         default=0.50, gt=0, description="Hard cap on spend for one run, in US dollars."
     )
+    osv_uses_http: bool = Field(
+        default=False,
+        description="Reach the OSV MCP server over streamable HTTP instead of stdio.",
+    )
+    osv_http_url: str = Field(
+        default="http://127.0.0.1:8765/mcp",
+        description="Where `osv-mcp --http` listens; used only when osv_uses_http is true.",
+    )
     tests_use_live_api: bool = Field(
         default=False, description="Run tests marked `live` against the real API."
     )
