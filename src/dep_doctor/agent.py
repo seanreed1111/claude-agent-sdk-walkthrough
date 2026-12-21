@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TextIO
 
 from claude_agent_sdk import ClaudeAgentOptions, ResultError, ResultMessage
+from pydantic import ValidationError
 
+from dep_doctor.models import AuditReport
 from dep_doctor.render import render_message
 from dep_doctor.runner import AgentRunner
 
@@ -38,3 +40,22 @@ async def audit_once(
     if result.is_error:
         raise AuditFailed(result.subtype, result.errors)
     return result
+
+
+def parse_report(result: ResultMessage) -> AuditReport:
+    """Validate the structured output of a successful run as an ``AuditReport``."""
+    if result.subtype == "error_max_structured_output_retries":
+        raise AuditFailed(result.subtype, ["the agent could not produce a valid report"])
+    if result.structured_output is None:
+        raise AuditFailed("no_structured_output")
+    try:
+        return AuditReport.model_validate(result.structured_output)
+    except ValidationError as exc:
+        raise AuditFailed("invalid_report", [str(exc)]) from exc
+
+
+async def audit(
+    runner: AgentRunner, options: ClaudeAgentOptions, prompt: str, out: TextIO
+) -> AuditReport:
+    """Run the audit and return the validated report."""
+    return parse_report(await audit_once(runner, options, prompt, out))

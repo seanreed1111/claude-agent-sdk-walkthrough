@@ -8,8 +8,8 @@ Read the project's pyproject.toml (use Glob to find it, then Read) and list ever
 pinned dependency. Look up each one's latest version with the pypi_latest_version
 tool, and its published advisories with the query_vulnerabilities tool; never
 answer either from memory. For each dependency, say whether the pin is outdated,
-list its advisory ids, and give one concrete recommendation.
-Be concise: one short line per dependency, then a two-sentence summary.
+list its advisory ids, rate the worst severity, and give one concrete recommendation.
+Your final answer is the structured audit report.
 """
 
 FOLLOW_UP = "Which upgrade should I do first, and why? Answer in three sentences."

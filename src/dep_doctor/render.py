@@ -23,7 +23,10 @@ def _short(value: Any, limit: int = 120) -> str:
 
 
 # Calls the agent makes on its own behalf, not steps of the audit.
-_LABELS = {"ToolSearch": "ToolSearch (finding deferred MCP tools)"}
+_LABELS = {
+    "ToolSearch": "ToolSearch (finding deferred MCP tools)",
+    "StructuredOutput": "StructuredOutput (final report)",
+}
 
 
 def _label(block: ToolUseBlock) -> str:
@@ -52,7 +55,8 @@ def render_message(message: Message, out: TextIO) -> None:
                 if isinstance(block, TextBlock):
                     print(block.text, file=out)
                 elif isinstance(block, ToolUseBlock):
-                    print(f"[tool call] {_label(block)} {_short(block.input)}", file=out)
+                    detail = "" if block.name == "StructuredOutput" else f" {_short(block.input)}"
+                    print(f"[tool call] {_label(block)}{detail}", file=out)
         case UserMessage(content=list() as blocks):
             for block in blocks:
                 if isinstance(block, ToolResultBlock):

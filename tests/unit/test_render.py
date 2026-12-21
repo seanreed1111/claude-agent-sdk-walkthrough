@@ -67,3 +67,11 @@ def test_init_lists_mcp_servers_and_warns_on_failure() -> None:
         "[mcp] osv: failed",
         "[warning] MCP server osv is failed",
     ]
+
+
+def test_structured_output_call_is_labelled_not_dumped() -> None:
+    call = AssistantMessage(
+        content=[ToolUseBlock(id="t9", name="StructuredOutput", input={"project": "x"})],
+        model="claude-sonnet-5-5",
+    )
+    assert rendered(call) == "[tool call] StructuredOutput (final report)\n"

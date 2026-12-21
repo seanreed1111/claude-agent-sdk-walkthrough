@@ -27,8 +27,9 @@ from claude_agent_sdk import (
 
 ALLOWED_TOOLS = ("Read", "Glob")
 # Tools the agent loop itself uses, not steps of the audit. ToolSearch loads deferred
-# MCP tool definitions; it reads no files, so the callback lets it through.
-INTERNAL_TOOLS = ("ToolSearch",)
+# MCP tool definitions; StructuredOutput hands back the final report. Neither reads
+# files, so the callback lets them through.
+INTERNAL_TOOLS = ("ToolSearch", "StructuredOutput")
 SECRET_PATTERNS = (".env", ".env.*", "*.env")
 
 

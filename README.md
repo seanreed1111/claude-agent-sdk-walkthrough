@@ -36,38 +36,39 @@ Each branch holds the finished code for that part. `main` holds the final state.
 | 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
 | 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | Done |
 | 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | Done |
-| 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | In progress |
+| 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | Done |
 
-## How it works (part 4)
+## How it works (part 5, final)
 
-Vulnerability data comes from a separate service: [`osv-mcp`](src/osv_mcp/), a small standalone MCP server that wraps the free [OSV.dev](https://osv.dev) API and works with any MCP client. By default the Claude Code CLI starts it as a subprocess and talks to it over stdio; with `DEP_DOCTOR_OSV_USES_HTTP=true` it connects to one you run yourself over streamable HTTP.
+The agent's final answer is now data: an `AuditReport` that the SDK forces into a JSON schema and the CLI validates with Pydantic. Tool inputs are validated the same way, so a malformed package name never reaches PyPI or OSV. The full walkthrough of every piece is in [docs/architecture.md](docs/architecture.md).
 
 ```mermaid
 flowchart LR
     U[dep-doctor audit PATH] --> O[build_options]
-    O --> Q["query() / ClaudeSDKClient"]
+    O --> Q["query()"]
     Q --> C[bundled Claude Code CLI]
     C <--> M[Claude model]
     M -- Read / Glob --> G{hook, rules, can_use_tool}
     G --> T[Read / Glob]
-    M -- mcp__deps__pypi_latest_version --> D[in-process server 'deps']
-    D -- httpx2 --> P[(pypi.org)]
-    M -- mcp__osv__query_vulnerabilities --> X
-    subgraph ext [separate process]
-      X[osv-mcp server] --> V[VulnerabilityDB: OsvDB]
-    end
-    C -. "stdio: starts it / http: connects" .-> X
-    V -- httpx2 --> OSV[(api.osv.dev)]
-    C -- messages --> R[render_message]
+    M -- "pypi_latest_version (PackageQuery)" --> D[in-process server 'deps']
+    D --> P[(pypi.org)]
+    M -- "query_vulnerabilities (validated args)" --> X[osv-mcp server]
+    X --> OSV[(api.osv.dev)]
+    M -- StructuredOutput --> C
+    C -- ResultMessage.structured_output --> V{AuditReport.model_validate}
+    V --> TBL[table and --json file]
 ```
 
-- [`src/osv_mcp/server.py`](src/osv_mcp/server.py) builds the server with `mcp`'s `MCPServer`; the tool's input schema comes from the function signature, and its `list[Advisory]` return value is sent as structured content.
-- [`src/osv_mcp/osv.py`](src/osv_mcp/osv.py) puts OSV.dev behind a `VulnerabilityDB` Protocol.
-- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) `osv_server_config` returns `{"type": "stdio", "command": sys.executable, "args": ["-m", "osv_mcp"]}` or `{"type": "http", "url": ...}`. It uses this interpreter rather than `uv run`, because the agent's working directory is the audited project.
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) allows `mcp__osv__query_vulnerabilities` by name. `strict_mcp_config=True` means these two servers are the only ones the agent sees.
-- [`src/dep_doctor/render.py`](src/dep_doctor/render.py) prints each MCP server's status from the init message and warns when one failed to start.
+- [`src/dep_doctor/models.py`](src/dep_doctor/models.py) holds `PackageQuery` (tool input) and `AuditReport` (final output).
+- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) passes `PackageQuery.model_json_schema()` to `@tool`. Pass the schema dict, not the class: the SDK turns a Pydantic class into an empty schema.
+- [`src/osv_mcp/server.py`](src/osv_mcp/server.py) puts the same rules on its parameters with `Annotated[str, Field(...)]`.
+- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) sets `output_format={"type": "json_schema", "schema": AuditReport.model_json_schema()}`; [`src/dep_doctor/agent.py`](src/dep_doctor/agent.py) validates `ResultMessage.structured_output`.
 
-Run the server over HTTP in a second terminal if you want to watch it:
+```bash
+uv run dep-doctor audit examples/sample-project --json report.json
+```
+
+To reach the OSV server over HTTP instead of stdio, start it in a second terminal first:
 
 ```bash
 uv run osv-mcp --http            # serves http://127.0.0.1:8765/mcp
