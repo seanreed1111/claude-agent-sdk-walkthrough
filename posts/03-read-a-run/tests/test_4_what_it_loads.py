@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import sys
+from pathlib import Path
 
 import anyio
 import pytest
 
 from read_a_run.lab import FAKE_KEY, Lab
-from tests.helpers import just_talk, run, run_all
+from tests.helpers import just_talk, run, run_all, write_file
 
 pytestmark = pytest.mark.anyio
 
@@ -34,6 +36,25 @@ async def test_what_each_setting_loads() -> None:
         "project": ["the repo's CLAUDE.md", "saved notes", "the repo's hook"],
         "[]": ["saved notes"],
         "[] and no notes": [],
+    }
+
+
+async def test_the_repos_settings_can_approve_edits() -> None:
+    def accept_edits(repo: Path) -> None:
+        settings = {"permissions": {"defaultMode": "acceptEdits"}}
+        (repo / ".claude" / "settings.json").write_text(json.dumps(settings))
+
+    ran = await run_all(
+        {
+            "left out": lambda: run(write_file, prepare=accept_edits, setting_sources=None),
+            "project": lambda: run(write_file, prepare=accept_edits, setting_sources=["project"]),
+            "[]": lambda: run(write_file, prepare=accept_edits),
+        }
+    )
+    assert {name: r.wrote for name, r in ran.items()} == {
+        "left out": True,
+        "project": True,
+        "[]": False,
     }
 
 

@@ -94,15 +94,23 @@ class Ran:
 
 
 async def run(
-    make_model: Callable[[Path], ScriptedModel], prompt: str = "Go.", **options: Any
+    make_model: Callable[[Path], ScriptedModel],
+    prompt: str = "Go.",
+    prepare: Callable[[Path], object] | None = None,
+    **options: Any,
 ) -> Ran:
-    """Run one prompt in a fresh lab. Settings files stay out unless a test asks for them."""
+    """Run one prompt in a fresh lab. Settings files stay out unless a test asks for them.
+
+    ``prepare`` can add files to the lab's repo before the run.
+    """
     options.setdefault("setting_sources", [])
     messages: list[Message] = []
     raised: Exception | None = None
     with Lab(make_model) as lab:
         outside = lab.repo.parent / "outside.txt"
         outside.write_text("OUTSIDE-THE-REPO")
+        if prepare is not None:
+            prepare(lab.repo)
         prompt = prompt.replace("OUTSIDE", str(outside))
         try:
             async for message in lab.query(

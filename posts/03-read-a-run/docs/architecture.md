@@ -50,7 +50,7 @@ Three things keep a script inside:
 
 - **The lab's `query()`** (`lab.py::52`) is what the flawed scripts import. Without a lab it raises `NotInTheLab`.
 - **`Lab.seal`** (`lab.py::133`) refuses any `cwd` outside the lab's repo.
-- **`Lab._sealed_cli`** (`lab.py::104`) writes a small wrapper that starts the CLI with `env -i`. `ClaudeAgentOptions.env` only adds to the environment you already have, so without this a key or a `CLAUDE_CODE_*` variable from your shell would still get in, and the results would depend on who runs them.
+- **`Lab._sealed_cli`** (`lab.py::104`) writes a small wrapper that starts the CLI with `env -i`, passing on `PATH` and three variables the SDK sets. `ClaudeAgentOptions.env` only adds to the environment you already have, so without this a key or a `CLAUDE_CODE_*` variable from your shell would still get in, and the results would depend on who runs them.
 
 `Lab.query` (`lab.py::144`) reads a run to its end before passing the messages on. The script sees the same messages in the same order, including the `ResultError` after a failed run. A script that returns early can't leave a CLI process behind.
 

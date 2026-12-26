@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient, ResultError, ResultMessage
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ProcessError,
+    ResultError,
+    ResultMessage,
+)
 
 from read_a_run import flawed
 from read_a_run.lab import Lab
 from read_a_run.models import REPORT_SCHEMA
 from read_a_run.outcome import read_outcome
-from read_a_run.scripted_api import ApiError, Reply, say
+from read_a_run.scripted_api import ApiError, Reply, call, say
 from tests.helpers import Fixed, just_talk, run, run_all, write_file
 
 pytestmark = pytest.mark.anyio
@@ -80,3 +86,16 @@ async def test_only_the_wrapped_schema_asks_for_data() -> None:
     }
     for r in ran.values():  # no data and no complaint, in all three
         assert (r.result.subtype, r.result.structured_output) == ("success", None)
+
+
+async def test_an_impossible_schema_or_answer_is_not_silent() -> None:
+    nonsense = {"type": "json_schema", "schema": {"type": "nonsense"}}
+    with pytest.raises(ProcessError):
+        await run(just_talk, output_format=nonsense)
+
+    ran = await run(
+        lambda repo: Fixed(Reply([call("StructuredOutput", summary=1)])),
+        output_format={"type": "json_schema", "schema": REPORT_SCHEMA},
+    )
+    assert ran.result.subtype == "error_max_structured_output_retries"
+    assert ran.result.is_error

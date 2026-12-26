@@ -36,6 +36,12 @@ async def test_what_each_spelling_leaves_the_agent_with() -> None:
     assert all(r.raised is None for r in ran.values())
 
 
+async def test_allowed_tools_can_even_add_tools() -> None:
+    ran = await run(just_talk, allowed_tools=["Read", "Glob"])  # as in flawed.py
+    assert len(ran.tools) == 24
+    assert {"Bash", "Glob", "Grep"} <= set(ran.tools)
+
+
 async def test_tools_covers_built_in_tools_only() -> None:
     @tool("ping", "Say pong", {})
     async def ping(args):

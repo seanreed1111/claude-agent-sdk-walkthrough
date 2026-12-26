@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 from claude_agent_sdk import create_sdk_mcp_server, tool
 
@@ -140,6 +143,28 @@ async def test_the_deny_rule_is_a_second_lock_and_not_a_wall() -> None:
         }
     )
     assert {name for name, r in ran.items() if r.leaks} == {"grep -r KEY .", "python"}
+
+
+async def test_other_names_for_the_same_secret() -> None:
+    def link(repo: Path) -> None:
+        (repo / "notes.txt").symlink_to(repo / ".env")
+
+    def copy(repo: Path) -> None:
+        (repo / "prod.env").write_text((repo / ".env").read_text())
+
+    def read(name: str):
+        return lambda repo: Play([call("Read", file_path=str(repo / name))])
+
+    hook: dict[str, Any] = {"hooks": before_tool(block_secrets, matcher="Read", on_failure="block")}
+    rule: dict[str, Any] = {"disallowed_tools": ["Read(.env*)"]}
+    ran = await run_all(
+        {
+            "hook, symlink": lambda: run(read("notes.txt"), prepare=link, **hook),
+            "rule, symlink": lambda: run(read("notes.txt"), prepare=link, **rule),
+            "both, prod.env": lambda: run(read("prod.env"), prepare=copy, **hook, **rule),
+        }
+    )
+    assert {name for name, r in ran.items() if r.leaks} == {"hook, symlink", "both, prod.env"}
 
 
 async def test_a_hook_on_read_does_not_see_bash() -> None:
