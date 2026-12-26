@@ -84,7 +84,7 @@ class KeyringProvider:
 
 With no key at all, the bundled CLI falls back to its own `claude login`.
 
-All other settings use the `DEP_DOCTOR_` prefix, for example `DEP_DOCTOR_MODEL`, `DEP_DOCTOR_MAX_TURNS` and `DEP_DOCTOR_MAX_BUDGET_USD` (default `0.50`). See [`src/dep_doctor/config.py`](src/dep_doctor/config.py). The code never reads environment variables directly; a ruff rule and a test enforce that.
+All other settings use the `DEP_DOCTOR_` prefix, for example `DEP_DOCTOR_MODEL`, `DEP_DOCTOR_MAX_TURNS` and `DEP_DOCTOR_MAX_BUDGET_USD` (default `0.50`; a run ends once it has passed this, so the last response can take it a little over). See [`src/dep_doctor/config.py`](src/dep_doctor/config.py). The code never reads environment variables directly; a ruff rule and a test enforce that.
 
 ## Usage
 

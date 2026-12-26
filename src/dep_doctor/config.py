@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     model: str = Field(default=DEFAULT_MODEL, description="Claude model id for the agent.")
     max_turns: int = Field(default=12, ge=1, description="Hard cap on agent loop turns.")
     max_budget_usd: float = Field(
-        default=0.50, gt=0, description="Hard cap on spend for one run, in US dollars."
+        default=0.50, gt=0, description="End the run once spend passes this many US dollars."
     )
     tests_use_live_api: bool = Field(
         default=False, description="Run tests marked `live` against the real API."
