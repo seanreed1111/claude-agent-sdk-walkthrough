@@ -28,6 +28,9 @@ def build_options(settings: Settings, key_provider: ApiKeyProvider) -> ClaudeAge
         # tools=[] removes every built-in tool. allowed_tools=[] would not: it only
         # pre-approves tools, it doesn't take any away.
         tools=[],
+        # Send every prompt exactly as written. By default the CLI expands "@path" in a
+        # prompt, so a pyproject.toml containing "@.env" would put your .env in the request.
+        verbatim_prompts=True,
         # Ignore the reader's own ~/.claude settings, hooks, CLAUDE.md and MCP servers,
         # so everyone who runs this gets the same agent.
         setting_sources=[],
@@ -44,6 +47,7 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
         "max_budget_usd": options.max_budget_usd,
         "tools": options.tools,
         "allowed_tools": options.allowed_tools,
+        "verbatim_prompts": options.verbatim_prompts,
         "setting_sources": options.setting_sources,
         "strict_mcp_config": options.strict_mcp_config,
         "api_key": "set" if options.env.get("ANTHROPIC_API_KEY") else "not set (uses claude login)",

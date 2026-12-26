@@ -15,6 +15,11 @@ def test_part1_has_no_tools_and_ignores_user_config() -> None:
     assert options.strict_mcp_config is True
 
 
+def test_prompts_are_sent_as_written() -> None:
+    options = build_options(make_settings(), SettingsKeyProvider(make_settings()))
+    assert options.verbatim_prompts is True
+
+
 def test_limits_come_from_settings() -> None:
     settings = make_settings(model="claude-test-model", max_turns=4, max_budget_usd=0.1)
     options = build_options(settings, SettingsKeyProvider(settings))
