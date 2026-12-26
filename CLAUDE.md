@@ -65,6 +65,7 @@ One self-contained project per blog post, under `posts/`. There is no project at
 - `posts/01-audit-agent`: the first post. Its five `part-*` branches are linked from the live post, so never rewrite or delete them.
 - `posts/02-fix-pins`: the second post. Started as a copy of the first, one commit per step.
 - `posts/03-read-a-run`: the third post. `flawed.py` and `exercise.py` are wrong on purpose, so don't fix them. Everything runs offline in a lab.
+- `posts/04-review-team`: the fourth post. `plain.py` is the unchecked starting point on purpose. `tests/integration/test_sdk_facts.py` tests the SDK itself: run it first after raising a pin.
 - Each folder has its own exact pins, `uv.lock`, README and `docs/architecture.md`. Folders never import from each other.
 
 ## Build & Test
