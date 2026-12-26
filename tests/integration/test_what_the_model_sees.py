@@ -1,0 +1,82 @@
+"""The real bundled CLI, a scripted model, and a look at what the request contained."""
+
+from __future__ import annotations
+
+import dataclasses
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from dep_doctor.agent import audit_once
+from dep_doctor.keys import StaticKeyProvider
+from dep_doctor.options import build_options
+from dep_doctor.prompts import AUDIT_PROMPT
+from dep_doctor.runner import SdkRunner
+from tests.fakes import FAKE_KEY, FakeIndex, make_settings
+from tests.scripted_api import ScriptedApi, say
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    """The project being audited, with a .env the permission gate keeps the agent out of."""
+    folder = tmp_path.resolve() / "project"
+    folder.mkdir()
+    (folder / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-api03-FAKEFAKEFAKE-from-dotenv\n")
+    return folder
+
+
+async def request_text(prompt: str, folder: Path, config_dir: Path, **overrides: Any) -> str:
+    """Run one audit with our real options; return everything the model was sent."""
+    options = build_options(make_settings(), folder, StaticKeyProvider(FAKE_KEY), FakeIndex())
+    options = dataclasses.replace(options, **overrides)
+    with ScriptedApi([[say("done")]]) as api:
+        env = {
+            **options.env,
+            "ANTHROPIC_BASE_URL": api.url,
+            "CLAUDE_CONFIG_DIR": str(config_dir),
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        }
+        options = dataclasses.replace(options, env=env)
+        await audit_once(SdkRunner(), options, prompt, io.StringIO())
+    return json.dumps(api.requests)
+
+
+QUESTION = "What does @.env say?"
+
+
+async def test_a_mention_cannot_get_past_the_permission_gate(folder: Path, tmp_path: Path) -> None:
+    sent = await request_text(QUESTION, folder, tmp_path / "config")
+    assert QUESTION in sent
+    assert "from-dotenv" not in sent
+
+
+async def test_without_verbatim_prompts_the_file_is_sent(folder: Path, tmp_path: Path) -> None:
+    """Why the option is there. If this fails, the SDK's default has changed."""
+    sent = await request_text(QUESTION, folder, tmp_path / "config", verbatim_prompts=False)
+    assert "from-dotenv" in sent
+
+
+async def test_the_users_own_claude_config_stays_out(folder: Path, tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    slug = "".join(c if c.isalnum() else "-" for c in str(folder))
+    memory = config / "projects" / slug / "memory" / "MEMORY.md"
+    memory.parent.mkdir(parents=True)
+    memory.write_text("note-from-auto-memory")
+    (config / "CLAUDE.md").write_text("note-from-user-claude-md")
+
+    sent = await request_text(AUDIT_PROMPT, folder, config)
+    assert "note-from" not in sent
+
+    # setting_sources=[] alone keeps CLAUDE.md out, but not auto memory.
+    memory_on = {
+        "ANTHROPIC_API_KEY": FAKE_KEY.get_secret_value(),
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0",
+    }
+    sent = await request_text(AUDIT_PROMPT, folder, config, env=memory_on)
+    assert "note-from-user-claude-md" not in sent
+    assert "note-from-auto-memory" in sent
