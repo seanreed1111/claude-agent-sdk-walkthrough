@@ -65,14 +65,16 @@ flowchart TB
 |---|---|---|
 | `cwd` | the audited project | Read and Glob work relative to it |
 | `tools` | `["Read", "Glob"]` | The only built-in tools that exist for this agent; no Grep, Bash or Write |
-| `allowed_tools` | the two MCP tools by name (`options.py::64`) | MCP tools need an allow entry; Read and Glob deliberately get none |
+| `allowed_tools` | the two MCP tools by name (`options.py::67`) | MCP tools need an allow entry; Read and Glob deliberately get none |
 | `permission_mode` | `"default"` | Calls that need approval go to `can_use_tool` |
-| `hooks` | `PreToolUse` on `Read\|Glob` (`options.py::66`) | Runs for every call |
-| `can_use_tool` | `make_can_use_tool` (`options.py::67`) | Same policy for calls that still need approval |
-| `mcp_servers` | `deps` (in-process) and `osv` (stdio or HTTP) (`options.py::57`) | Custom and external tools |
-| `output_format` | JSON schema of `AuditReport` (`options.py::70`) | The final answer is data, not prose |
-| `setting_sources=[]`, `strict_mcp_config=True` | | The reader's own `~/.claude` config can't change the agent |
-| `model`, `max_turns`, `max_budget_usd` | from `Settings` | Every run has a hard cost cap |
+| `hooks` | `PreToolUse` on `Read\|Glob` (`options.py::69`) | Runs for every call |
+| `can_use_tool` | `make_can_use_tool` (`options.py::70`) | Same policy for calls that still need approval |
+| `mcp_servers` | `deps` (in-process) and `osv` (stdio or HTTP) (`options.py::60`) | Custom and external tools |
+| `output_format` | JSON schema of `AuditReport` (`options.py::73`) | The final answer is data, not prose |
+| `verbatim_prompts` | `True` | Prompts are sent as written. By default the CLI expands `@path`, so a follow-up mentioning `@.env` would get past the permission gate |
+| `setting_sources=[]`, `strict_mcp_config=True` | | The reader's own `~/.claude` settings can't change the agent |
+| `env` | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | Auto memory loads even with `setting_sources=[]` |
+| `model`, `max_turns`, `max_budget_usd` | from `Settings` | Every run has a turn limit, and ends once its cost has passed the budget |
 
 `dep-doctor audit PATH --print-options` prints this summary without calling Claude.
 
