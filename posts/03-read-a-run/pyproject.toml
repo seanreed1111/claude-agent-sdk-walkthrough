@@ -1,0 +1,68 @@
+[project]
+name = "read-a-run"
+version = "0.1.0"
+description = "Post 3: review a Claude Agent SDK script, see each mistake happen offline, and fix it."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk==0.2.200",
+    "anyio==4.16.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+]
+
+[project.scripts]
+read-a-run = "read_a_run.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = "==0.14.0"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "SIM", "RUF", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read config through read_a_run.config.Settings, built once in cli.main()."
+"os.environb".msg = "Read config through read_a_run.config.Settings, built once in cli.main()."
+"os.getenv".msg = "Read config through read_a_run.config.Settings, built once in cli.main()."
+"os.getenvb".msg = "Read config through read_a_run.config.Settings, built once in cli.main()."
+"os.putenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+"os.unsetenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+# Wrong on purpose. tests/test_type_checker.py shows what mypy says about flawed.py.
+[[tool.mypy.overrides]]
+module = ["read_a_run.flawed", "read_a_run.exercise"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["live: calls the real Claude API (costs money); opt in with READ_A_RUN_TESTS_USE_LIVE_API=true"]
