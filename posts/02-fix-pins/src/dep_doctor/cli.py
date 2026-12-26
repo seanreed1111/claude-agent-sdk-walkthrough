@@ -1,4 +1,4 @@
-"""Command line: ``dep-doctor audit PATH`` and ``dep-doctor chat PATH``."""
+"""Command line: ``dep-doctor audit PATH``, ``chat PATH`` and ``fix PATH``."""
 
 from __future__ import annotations
 
@@ -18,9 +18,13 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 from dep_doctor.agent import AuditFailed, audit
 from dep_doctor.chat import chat
 from dep_doctor.config import Settings
+from dep_doctor.fix_options import build_fix_options
+from dep_doctor.fixer import Connect, FixResult, fix
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
 from dep_doctor.models import AuditReport
 from dep_doctor.options import build_options, describe_options
+from dep_doctor.pins import PinsUnreadable
+from dep_doctor.plan import UpgradePlan, make_plan
 from dep_doctor.prompts import AUDIT_PROMPT, FOLLOW_UP
 from dep_doctor.pypi import PackageIndex, PyPIIndex
 from dep_doctor.runner import AgentRunner, SdkRunner
@@ -50,6 +54,15 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         dest="follow_ups",
         help="question to ask after the audit (repeatable)",
+    )
+
+    fix_cmd = sub.add_parser("fix", help="raise the pins an audit report flagged")
+    fix_cmd.add_argument("path", type=Path, help="project folder containing pyproject.toml")
+    fix_cmd.add_argument(
+        "--report", type=Path, required=True, help="the file `dep-doctor audit --json` wrote"
+    )
+    fix_cmd.add_argument(
+        "--dry-run", action="store_true", help="print the upgrade plan without calling Claude"
     )
     return parser
 
@@ -110,6 +123,53 @@ async def run_chat(args: argparse.Namespace, options: ClaudeAgentOptions, out: T
     return 0
 
 
+def _load_report(path: Path) -> AuditReport:
+    try:
+        return AuditReport.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # a ValidationError is a ValueError
+        raise SystemExit(f"dep-doctor: can't use the report {path}: {exc}") from exc
+
+
+async def run_fix(
+    args: argparse.Namespace,
+    settings: Settings,
+    key_provider: ApiKeyProvider,
+    index: PackageIndex,
+    connect: Connect,
+    out: TextIO,
+) -> int:
+    project_dir = _project_dir(args.path)
+    report = _load_report(args.report)
+    try:
+        pyproject = (project_dir / "pyproject.toml").read_text(encoding="utf-8")
+        plan = await make_plan(report, pyproject, index)
+    except (PinsUnreadable, UnicodeDecodeError) as exc:
+        raise SystemExit(f"dep-doctor: can't read pyproject.toml: {exc}") from exc
+    print_plan(plan, out)
+    if args.dry_run or not plan.upgrades:
+        return 0
+    options = build_fix_options(settings, project_dir, key_provider, plan)
+    result = await fix(connect, options, project_dir, plan, out)
+    print_fix_result(result, out)
+    return 0 if result.is_ok else 1
+
+
+def print_plan(plan: UpgradePlan, out: TextIO) -> None:
+    print("Upgrade plan", file=out)
+    for u in plan.upgrades:
+        print(f"  {u.name:<14} {u.pinned} -> up to {u.ceiling}  ({u.severity})", file=out)
+    for line in plan.skipped:
+        print(f"  skipped {line}", file=out)
+    if not plan.upgrades:
+        print("  nothing to upgrade", file=out)
+
+
+def print_fix_result(result: FixResult, out: TextIO) -> None:
+    print(f"\n{result.headline}", file=out)
+    for name, old, new in result.changes:
+        print(f"  {name:<14} {old} -> {new}", file=out)
+
+
 async def _main(args: argparse.Namespace, settings: Settings) -> int:
     key_provider = SettingsKeyProvider(settings)
     # One HTTP client for the whole run, shared by every PyPI lookup.
@@ -117,6 +177,8 @@ async def _main(args: argparse.Namespace, settings: Settings) -> int:
         index = PyPIIndex(http)
         if args.command == "audit":
             return await run_audit(args, settings, key_provider, index, SdkRunner(), sys.stdout)
+        if args.command == "fix":
+            return await run_fix(args, settings, key_provider, index, ClaudeSDKClient, sys.stdout)
         options = build_options(settings, _project_dir(args.path), key_provider, index)
         # A conversation answers in prose, so drop the report schema for chat.
         options = dataclasses.replace(options, output_format=None)

@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     max_budget_usd: float = Field(
         default=0.50, gt=0, description="Hard cap on spend for one run, in US dollars."
     )
+    fix_max_turns: int = Field(
+        default=30, ge=1, description="Hard cap on agent loop turns for `dep-doctor fix`."
+    )
     osv_uses_http: bool = Field(
         default=False,
         description="Reach the OSV MCP server over streamable HTTP instead of stdio.",

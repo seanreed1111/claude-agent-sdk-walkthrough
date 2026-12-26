@@ -41,6 +41,7 @@ module-name = ["dep_doctor", "osv_mcp"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["examples"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "SIM", "RUF", "TID"]

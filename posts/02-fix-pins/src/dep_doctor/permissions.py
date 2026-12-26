@@ -1,6 +1,8 @@
-"""Permission checks for the agent's built-in tools.
+"""Permission checks for the agent's tools.
 
-One pure function, ``path_policy``, decides. Two SDK mechanisms call it:
+A policy is a pure function: tool name and input in, a reason to deny or ``None`` out.
+``path_policy`` is the audit agent's; ``fix_policy`` (post 2) is the fixing agent's.
+Two SDK mechanisms call a policy:
 
 - a ``PreToolUse`` hook, which runs before *every* tool call, so it can stop a Read
   of ``.env`` inside the project (reads inside ``cwd`` are otherwise auto-approved);
@@ -11,6 +13,8 @@ One pure function, ``path_policy``, decides. Two SDK mechanisms call it:
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -31,6 +35,8 @@ ALLOWED_TOOLS = ("Read", "Glob")
 # files, so the callback lets them through.
 INTERNAL_TOOLS = ("ToolSearch", "StructuredOutput")
 SECRET_PATTERNS = (".env", ".env.*", "*.env")
+
+Policy = Callable[[str, dict[str, Any]], str | None]
 
 
 def _is_secret(name: str) -> bool:
@@ -72,15 +78,18 @@ def path_policy(project_dir: Path, tool_name: str, tool_input: dict[str, Any]) -
     return None
 
 
-def make_secret_file_hook(project_dir: Path) -> HookMatcher:
-    """A ``PreToolUse`` hook for Read and Glob that applies ``path_policy``."""
+def make_policy_hook(policy: Policy, matcher: str | None = None) -> HookMatcher:
+    """A ``PreToolUse`` hook that denies what the policy denies.
 
-    async def deny_secret_files(
+    With ``matcher=None`` it runs for every tool, including ones added later.
+    """
+
+    async def deny_by_policy(
         input_data: HookInput, tool_use_id: str | None, context: HookContext
     ) -> HookJSONOutput:
         if input_data["hook_event_name"] != "PreToolUse":
             return {}
-        reason = path_policy(project_dir, input_data["tool_name"], input_data["tool_input"])
+        reason = policy(input_data["tool_name"], input_data["tool_input"])
         if reason is None:
             return {}  # no opinion: the normal permission flow continues
         return {
@@ -92,18 +101,28 @@ def make_secret_file_hook(project_dir: Path) -> HookMatcher:
         }
 
     # on_failure="block": if the hook itself crashes, the tool call is blocked.
-    return HookMatcher(matcher="Read|Glob", hooks=[deny_secret_files], on_failure="block")
+    return HookMatcher(matcher=matcher, hooks=[deny_by_policy], on_failure="block")
 
 
-def make_can_use_tool(project_dir: Path) -> CanUseTool:
-    """A ``can_use_tool`` callback that applies the same ``path_policy``."""
+def make_policy_callback(policy: Policy) -> CanUseTool:
+    """A ``can_use_tool`` callback that approves what the policy allows."""
 
     async def can_use_tool(
         tool_name: str, tool_input: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
-        reason = path_policy(project_dir, tool_name, tool_input)
+        reason = policy(tool_name, tool_input)
         if reason is None:
             return PermissionResultAllow()
         return PermissionResultDeny(message=reason)
 
     return can_use_tool
+
+
+def make_secret_file_hook(project_dir: Path) -> HookMatcher:
+    """The audit agent's hook: ``path_policy`` on Read and Glob."""
+    return make_policy_hook(partial(path_policy, project_dir), "Read|Glob")
+
+
+def make_can_use_tool(project_dir: Path) -> CanUseTool:
+    """The audit agent's callback: ``path_policy`` on whatever still needs approval."""
+    return make_policy_callback(partial(path_policy, project_dir))

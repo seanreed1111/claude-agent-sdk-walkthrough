@@ -1,4 +1,4 @@
-"""Prompts for the audit agent."""
+"""Prompts for the audit agent and the fixing agent."""
 
 from __future__ import annotations
 
@@ -16,3 +16,18 @@ FOLLOW_UP = "Which upgrade should I do first, and why? Answer in three sentences
 
 
 AUDIT_PROMPT = "Audit the Python project in the current directory."
+
+
+FIX_SYSTEM_PROMPT = """\
+You are dep-doctor, upgrading a Python project's pinned dependencies.
+Read pyproject.toml, then raise each pin in the plan with the Edit tool, one pin per
+edit, starting with its ceiling version. You may set a pin to its ceiling, to any
+release between its current version and its ceiling, or leave it as it is. Change
+nothing else: not the source code, not the tests, not the rest of pyproject.toml.
+When you are done, say in one line per pin what you chose, and why for any pin you
+left below its ceiling.
+"""
+
+
+def fix_prompt(plan_json: str) -> str:
+    return f"Apply this upgrade plan to the project in the current directory:\n{plan_json}"
