@@ -1,149 +1,171 @@
-# dep-doctor architecture
+# dep-doctor fix architecture
 
-How the finished agent (part 5, this folder) is put together: what runs where, how a tool call is approved, and where each Claude Agent SDK feature lives in the code. Code references use `path::line`.
+How the fixing agent is put together: what runs where, what checks each edit, and who decides whether the result stays. Code references use `path::line`. The `audit` and `chat` commands are unchanged from post 1 and are described in [its architecture document](../../01-audit-agent/docs/architecture.md).
 
 ## Contents
 
 1. [The big picture](#1-the-big-picture)
-2. [Startup: one settings object, one key provider](#2-startup-one-settings-object-one-key-provider)
+2. [From report to plan](#2-from-report-to-plan)
 3. [The agent options](#3-the-agent-options)
-4. [The agent loop and the message stream](#4-the-agent-loop-and-the-message-stream)
-5. [How a tool call is approved](#5-how-a-tool-call-is-approved)
-6. [The two MCP servers](#6-the-two-mcp-servers)
-7. [Validation at both edges](#7-validation-at-both-edges)
-8. [Testing seams](#8-testing-seams)
-9. [Pinned versions](#9-pinned-versions)
+4. [How one edit is approved](#4-how-one-edit-is-approved)
+5. [The two checks and their environment](#5-the-two-checks-and-their-environment)
+6. [What the agent is told, and in which role](#6-what-the-agent-is-told-and-in-which-role)
+7. [The test gate and the Stop hook](#7-the-test-gate-and-the-stop-hook)
+8. [The verdict and the rollback](#8-the-verdict-and-the-rollback)
+9. [What this does not protect against](#9-what-this-does-not-protect-against)
+10. [Testing seams](#10-testing-seams)
+11. [Pinned versions](#11-pinned-versions)
 
 ## 1. The big picture
 
-`dep-doctor` is a thin Python program around the Claude Agent SDK. The SDK starts the bundled Claude Code CLI as a subprocess; the CLI runs the agent loop with the model, calls tools, and streams every message back to Python.
+Two agents, two sets of rights. The auditor reads and never writes. The fixer writes, but only what a plan built by ordinary code allows. They meet in a JSON file.
 
 ```mermaid
 flowchart TB
-    subgraph py [Python process: dep-doctor]
-      CLI[cli.main] --> SET[Settings]
-      CLI --> OPT[build_options]
-      SET --> OPT
-      KEY[ApiKeyProvider] --> OPT
-      OPT --> RUN[AgentRunner / ClaudeSDKClient]
-      RUN --> REN[render_message]
-      RUN --> REP[parse_report -> AuditReport]
-      DEPS[in-process MCP server 'deps'] --> IDX[PyPIIndex]
-      HOOK[PreToolUse hook]
-      CB[can_use_tool]
+    subgraph py [Python process: dep-doctor fix]
+      PLAN[make_plan] --> OPT[build_fix_options]
+      OPT --> FIX[fixer.fix]
+      POL[fix_policy] --> PRE[PreToolUse hook]
+      POL --> CB[can_use_tool]
+      POST[PostToolUse hook]
+      STOP[Stop hook] --> GATE[Gate]
+      FIX --> GATE
+      MCP[in-process MCP server 'checks'] --> LOG[CheckLog]
+      GATE --> LOG
+      POST --> LOG
     end
     subgraph cc [Claude Code CLI subprocess]
-      LOOP[agent loop]
-      RG[Read / Glob]
+      LOOP[agent loop] --> TOOLS[Read / Glob / Edit]
+      CK[(file checkpoints)]
     end
-    subgraph osv [osv-mcp subprocess or HTTP server]
-      SRV[query_vulnerabilities] --> DB[OsvDB]
+    subgraph uv [uv subprocesses, clean environment]
+      RES[uv pip compile]
+      TEST[pytest on a copy]
     end
-    RUN <--> LOOP
+    REPORT[(report.json)] --> PLAN
+    PYPI[(pypi.org)] --> PLAN
+    FIX <--> LOOP
     LOOP <--> MODEL[(Claude model)]
-    LOOP --> HOOK
-    LOOP --> CB
-    LOOP --> RG
-    LOOP <--> DEPS
-    LOOP <--> SRV
-    IDX --> PYPI[(pypi.org)]
-    DB --> OSVAPI[(api.osv.dev)]
+    LOOP --> PRE & CB & POST & STOP
+    LOOP <--> MCP
+    POST --> RES
+    GATE --> TEST
+    FIX -- rewind_files --> CK
 ```
 
-## 2. Startup: one settings object, one key provider
+## 2. From report to plan
 
-- `Settings` (`src/dep_doctor/config.py::15`) is the only place configuration is read: `DEP_DOCTOR_*` env vars, `ANTHROPIC_API_KEY`, and an optional `.env` in the folder you run from.
-- `cli.main` builds it exactly once (`src/dep_doctor/cli.py::128`) and passes it down. Nothing else reads the environment: ruff's banned-api rule (`pyproject.toml::47`) and `tests/unit/test_no_env_access.py` enforce it.
-- `ApiKeyProvider` (`src/dep_doctor/keys.py::16`) is the one way the key gets in. The default reads `Settings`; `StaticKeyProvider` takes a key you fetched elsewhere.
-- The key reaches the CLI subprocess through `ClaudeAgentOptions.env` (`src/dep_doctor/options.py::43`), never by writing the process environment. With no key, the CLI falls back to its own `claude login`.
+- `run_fix` (`src/dep_doctor/cli.py::168`) loads the report, builds the plan, prints it, and stops there with `--dry-run`. Without `--trust-project-code` it refuses to go further.
+- `read_pins` (`src/dep_doctor/pins.py::57`) reads the exact `==` pins from the project itself.
+- `make_plan` (`src/dep_doctor/plan.py::60`) treats the report as unverified. A finding must match a real pin and its version. A package pinned in more than one place is left to a person. The highest allowed version, the ceiling, comes from PyPI and not from the report. Free text, such as `recommendation`, is dropped, and advisory ids must have an exact GHSA, CVE or PYSEC shape, so nothing a model wrote in prose reaches the agent that can edit.
+- `Upgrade.allows` (`plan.py::38`) accepts the original version or a final release above it, up to the ceiling.
 
 ## 3. The agent options
 
-`build_options` (`src/dep_doctor/options.py::33`) is the whole agent definition:
+`build_fix_options` (`src/dep_doctor/fix_options.py::32`):
 
 | Option | Value | Why |
 |---|---|---|
-| `cwd` | the audited project | Read and Glob work relative to it |
-| `tools` | `["Read", "Glob"]` | The only built-in tools that exist for this agent; no Grep, Bash or Write |
-| `allowed_tools` | the two MCP tools by name (`options.py::64`) | MCP tools need an allow entry; Read and Glob deliberately get none |
-| `permission_mode` | `"default"` | Calls that need approval go to `can_use_tool` |
-| `hooks` | `PreToolUse` on `Read\|Glob` (`options.py::66`) | Runs for every call |
-| `can_use_tool` | `make_can_use_tool` (`options.py::67`) | Same policy for calls that still need approval |
-| `mcp_servers` | `deps` (in-process) and `osv` (stdio or HTTP) (`options.py::57`) | Custom and external tools |
-| `output_format` | JSON schema of `AuditReport` (`options.py::70`) | The final answer is data, not prose |
-| `setting_sources=[]`, `strict_mcp_config=True` | | The reader's own `~/.claude` config can't change the agent |
-| `model`, `max_turns`, `max_budget_usd` | from `Settings` | Every run has a hard cost cap |
+| `tools` | `Read`, `Glob`, `Edit` | No Bash and no Write, so every change goes through `Edit` |
+| `allowed_tools` | not set | Listing a tool approves its calls before `can_use_tool` is asked |
+| `permission_mode` | `"default"` | Each edit needs a yes from the callback; `acceptEdits` would skip it |
+| `hooks` | `PreToolUse`, `PostToolUse`, `Stop` (`fix_options.py::59`) | Prevent, inform, hold |
+| `mcp_servers` | `checks`, in-process | Lets the agent read check output as data |
+| `enable_file_checkpointing`, `extra_args` | on, `replay-user-messages` (`fix_options.py::67`) | Backups, and the message id to rewind to |
+| `output_format` | not set | A structured answer can end the run over the Stop hook's objection |
+| `max_turns`, `max_budget_usd` | from `Settings` | Hard limits |
 
-`dep-doctor audit PATH --print-options` prints this summary without calling Claude.
+## 4. How one edit is approved
 
-## 4. The agent loop and the message stream
-
-- `AgentRunner` (`src/dep_doctor/runner.py::15`) is a Protocol over `query()`; `SdkRunner` (`runner.py::24`) is the real one.
-- `audit_once` (`src/dep_doctor/agent.py::25`) streams every message to `render_message` and keeps the final `ResultMessage`. `query()` yields an error result and then raises `ResultError`; both become `AuditFailed` (`agent.py::35`).
-- `render_message` (`src/dep_doctor/render.py::36`) prints the init message (model, tool count, MCP server statuses), assistant text, tool calls, tool results and the result line with cost and session id. `ToolSearch` and `StructuredOutput` calls are labelled as the agent's own.
-- `dep-doctor chat` uses `ClaudeSDKClient` instead (`src/dep_doctor/chat.py::43`): the session stays open, so a follow-up sees the whole audit. Chat drops `output_format` so it can answer in prose (`cli.py::122`).
-
-```mermaid
-sequenceDiagram
-    participant Py as dep-doctor
-    participant CLI as Claude Code CLI
-    participant M as Claude model
-    Py->>CLI: query(prompt, options)
-    CLI-->>Py: SystemMessage(init)
-    loop until done
-        CLI->>M: conversation so far
-        M-->>CLI: text and tool calls
-        CLI-->>Py: AssistantMessage
-        CLI->>CLI: approve and run tools
-        CLI-->>Py: UserMessage(tool results)
-    end
-    M-->>CLI: StructuredOutput(report)
-    CLI-->>Py: ResultMessage(structured_output, cost)
-```
-
-## 5. How a tool call is approved
-
-The SDK checks in this order: hooks, deny rules, ask rules, permission mode, allow rules (including reads inside `cwd`, which Read approves on its own), then `can_use_tool`. That order is why this agent needs both a hook and a callback.
+`fix_policy` (`src/dep_doctor/fix_policy.py::21`) is one pure function. The `PreToolUse` hook and `can_use_tool` both call it, through `make_policy_hook` and `make_policy_callback` (`src/dep_doctor/permissions.py::81`).
 
 ```mermaid
 flowchart LR
-    C[tool call] --> H{PreToolUse hook}
-    H -- deny --> X[denied, reason sent to model]
-    H -- no opinion --> R{rules and mode}
-    R -- allowed: MCP tools by name, reads inside cwd --> RUN[tool runs]
-    R -- needs approval --> CB{can_use_tool}
-    CB -- allow --> RUN
-    CB -- deny --> X
+    E[Edit call] --> F{file is this project's pyproject.toml?}
+    F -- no --> X[denied, reason sent to the model]
+    F -- yes --> SIM[apply the edit in memory]
+    SIM --> D{only planned pins moved, within range?}
+    D -- no --> X
+    D -- yes --> RB{rebuilding the file from those moves gives the same text?}
+    RB -- no --> X
+    RB -- yes --> OK[allowed]
 ```
 
-- `path_policy` (`src/dep_doctor/permissions.py::47`) is one pure function: Read and Glob only, inside the project only (symlinks resolved), never `.env`, `.env.*` or `*.env`; unknown tools are denied. `ToolSearch` and `StructuredOutput` (`permissions.py::32`) pass, because they read no files.
-- The hook (`permissions.py::75`) is what stops a Read of `.env` inside the project, because that read is auto-approved before `can_use_tool` would ever be asked. `on_failure="block"` blocks the call if the hook itself crashes.
-- The callback (`permissions.py::98`) covers calls that still need approval, such as reads outside `cwd`.
+- `edit_policy` (`fix_policy.py::32`) works out the text after the edit.
+- `unplanned_change` (`fix_policy.py::48`) compares before and after. Its last step rebuilds the file from the approved version changes alone. If the result differs from the edited text in any way, even a comment, the edit is denied.
+- Every other tool goes to post 1's `path_policy`, so `.env` files and paths outside the project stay unreadable.
 
-## 6. The two MCP servers
+## 5. The two checks and their environment
 
-- **deps, in-process.** `make_deps_server` (`src/dep_doctor/tools.py::39`) wraps an async function with `@tool` (`tools.py::42`) and serves it with `create_sdk_mcp_server` (`tools.py::65`). It runs inside the Python process, closes over a `PackageIndex` (`src/dep_doctor/pypi.py::26`), and returns failures as results with `is_error`.
-- **osv, external.** `build_server` (`src/osv_mcp/server.py::21`) uses the official `mcp` package's `MCPServer`. `osv_server_config` (`src/dep_doctor/tools.py::68`) tells the CLI to start it with this Python interpreter over stdio, or to connect over streamable HTTP when `DEP_DOCTOR_OSV_USES_HTTP=true`. The server runs with `server.run()` or `server.run("streamable-http", ...)` (`src/osv_mcp/__main__.py::21`).
-- Tool names are `mcp__<server key>__<tool>`; the key is the `mcp_servers` dict key. Both tools are allowed by exact name rather than `mcp__osv__*`.
+`UvChecks` (`src/dep_doctor/checks.py::99`) implements the `ProjectChecks` protocol.
 
-## 7. Validation at both edges
+- Both use the Python that runs `dep-doctor`.
+- `resolve` (`checks.py::118`) runs `uv pip compile --no-build`. It runs none of the project's code.
+- `run_tests` (`checks.py::124`) copies the project to a temp folder, without `.git`, `.venv`, caches or `.env` files, and runs its pytest suite there with `uv run`.
+- `env` (`checks.py::107`) builds the environment from nothing: a short `PATH`, a temporary `HOME` and uv cache, and whatever `DEP_DOCTOR_FIX_CHECK_ENV` adds. The API key is never in it.
+- `SubprocessRunner` (`checks.py::61`) starts each command in its own process group and stops the whole group at the end, on success, timeout or cancel. A child that starts a session of its own escapes that.
 
-- **Tool inputs.** `PackageQuery` (`src/dep_doctor/models.py::15`) defines the package-name rule; its JSON schema is what `@tool` receives (pass the dict from `model_json_schema()`, never the class). The SDK validates arguments against it before the handler runs, and the handler validates again for typed access. The OSV server puts the same rules in `Annotated[str, Field(...)]` parameters (`src/osv_mcp/server.py::27`), which `MCPServer` turns into its schema.
-- **Final output.** `AuditReport` (`src/dep_doctor/models.py::34`) becomes `output_format`. The CLI validates `ResultMessage.structured_output` with `parse_report` (`src/dep_doctor/agent.py::45`); `error_max_structured_output_retries`, a missing report or a report that fails validation all become `AuditFailed`.
+## 6. What the agent is told, and in which role
 
-## 8. Testing seams
+A hook's `reason` reaches the model as a `system` message. Test output can quote anything, including text written to steer an AI. So the hooks' reasons hold only fixed text (`src/dep_doctor/fix_hooks.py::22`), and the raw output waits in a `CheckLog` until the agent calls `mcp__checks__last_output` (`src/dep_doctor/tools.py::72`). There it arrives as an ordinary tool result.
 
-| Seam | Real | Fake in tests |
+## 7. The test gate and the Stop hook
+
+- `Gate.check` (`src/dep_doctor/gate.py::28`) runs the tests for the current file and remembers the answer by the file's SHA-256, so the same file is never tested twice. A check that crashes counts as failing, and so does one during which the file changed.
+- `make_test_hook` (`fix_hooks.py::55`) asks the gate each time the agent wants to stop, and sends it back at most `DEP_DOCTOR_FIX_MAX_RETRIES` times. Claude Code has its own limit on Stop hooks, but the count starts over whenever the agent calls a tool.
+- The hook's timeout is longer than the check's. A Stop hook that times out lets the agent stop.
+
+```mermaid
+sequenceDiagram
+    participant M as Claude model
+    participant CLI as Claude Code CLI
+    participant H as Stop hook
+    participant G as Gate
+    participant F as fixer.fix
+    F->>G: check() before anything changes
+    M->>CLI: "All done"
+    CLI->>H: Stop
+    H->>G: check()
+    G-->>H: tests fail
+    H-->>CLI: decision: block
+    CLI->>M: system message: not finished, retry 1 of 3
+    M->>CLI: last_output, then Edit
+    M->>CLI: "Done"
+    CLI->>H: Stop
+    H->>G: check()
+    G-->>H: tests pass
+    CLI-->>F: ResultMessage
+    F->>G: check(), answered from memory
+    F->>F: keep, or rewind
+```
+
+## 8. The verdict and the rollback
+
+`fix` (`src/dep_doctor/fixer.py::65`) decides after the agent is done. Changes stay only if the run ended without an error, the whole file still matches the plan (`_verdict`, `fixer.py::144`), and the gate passes for the exact bytes on disk.
+
+Otherwise `_rewind` (`fixer.py::161`) calls `ClaudeSDKClient.rewind_files()` with the id of the first user message, which `_run_agent` (`fixer.py::120`) keeps. Then `fix` compares the file with the copy it took at the start and writes that copy back if they differ. A lost connection, Ctrl-C or any other exception skips the rewind and goes straight to the copy. `_treat_like_ctrl_c` (`cli.py::150`) gives `kill` and a closed terminal the same treatment.
+
+## 9. What this does not protect against
+
+- **The project's own code.** Running its tests runs its code and its dependencies' code as you, with network access. The copy and the clean environment limit accidents, not attacks: a symlink or an absolute path still leads out of the copy. Use a container for code you don't trust.
+- **Weak tests.** The gate knows only what the tests check.
+- **A bad release within the plan.** The policy allows any final release up to the latest on PyPI. It can't tell a compromised release from a good one.
+- **`kill -9` or a power cut.** Nothing runs then, so an edit can stay behind. Commit first.
+- **Someone else editing the file during a run.** A rollback restores the file as it was at the start.
+- **Flaky tests.** One result per version of the file is all the gate asks for.
+
+## 10. Testing seams
+
+| Seam | Real | In the offline tests |
 |---|---|---|
-| Agent loop | `SdkRunner` over `query()` | `FakeRunner` yields scripted SDK messages |
-| Conversation | `ClaudeSDKClient` | `FakeChatClient` |
-| API key | `SettingsKeyProvider` | `StaticKeyProvider(SecretStr("...FAKEFAKEFAKE"))` |
-| PyPI | `PyPIIndex` over httpx2 | `FakeIndex`, or `httpx2.MockTransport` |
-| OSV | `OsvDB` over httpx2 | `FakeVulnDB`, or `httpx2.MockTransport` |
-| MCP servers | the CLI connects to them | a real `mcp.Client`, in-process or over stdio and HTTP |
+| Claude API | `api.anthropic.com` | `ScriptedApi` (`tests/scripted_api.py::61`), on localhost through `ANTHROPIC_BASE_URL` |
+| Claude Code CLI, hooks, permissions, checkpoints | bundled with the SDK | the same, really started |
+| Resolver and tests | `UvChecks` | `FakeChecks`, a function of the file's text |
+| Package index | `PyPIIndex` | `FakeIndex` |
+| Dying connections, failing rewinds | `ClaudeSDKClient` | `FakeFixClient` (`tests/unit/test_fixer.py::57`) |
 
-The SDK's own `Transport` class is not faked: its docstring marks it internal and subject to change. Live tests (`tests/live/`) run the real agent only with `DEP_DOCTOR_TESTS_USE_LIVE_API=true`.
+`tests/network` runs the whole fix with the real `UvChecks` and a scripted model. `tests/live` runs it with the real model. Both are opt-in.
 
-## 9. Pinned versions
+## 11. Pinned versions
 
-claude-agent-sdk 0.2.200 (bundled Claude Code CLI 2.1.353), mcp 2.4.0, httpx2 2.18.1, pydantic 2.14.4, pydantic-settings 2.16.4, anyio 4.16.0; dev: pytest 9.2.0, ruff 0.17.8, mypy 2.5.0, jsonschema 4.26.0; uv 0.14.0. The exact set is in `pyproject.toml` and `uv.lock`.
+claude-agent-sdk 0.2.200 (bundled Claude Code CLI 2.1.353), packaging 26.4, mcp 2.4.0, httpx2 2.18.1, pydantic 2.14.4, pydantic-settings 2.16.4, anyio 4.16.0; dev: pytest 9.2.0, ruff 0.17.8, mypy 2.5.0, jsonschema 4.26.0; uv 0.14.0. The exact set is in `pyproject.toml` and `uv.lock`.

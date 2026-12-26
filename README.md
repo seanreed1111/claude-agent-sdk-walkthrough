@@ -6,7 +6,7 @@ Runnable code for a series of blog posts that build one AI agent, step by step, 
 
 Most Python projects pin their dependencies and then forget them. Old versions pile up, some of them have published security problems, and checking them by hand is slow, so it rarely happens.
 
-This repository builds an agent, `dep-doctor`, that takes on that chore. Each blog post gives it one new ability and explains the part of the Claude Agent SDK behind it. Every post's code is here as a complete, tested program that you can run on its own.
+This repository builds an agent, `dep-doctor`, that takes on that chore: first it finds the problems, then it fixes them and proves nothing broke. Each blog post gives it one new ability and explains the part of the Claude Agent SDK behind it. Every post's code is here as a complete, tested program that you can run on its own.
 
 ## Tech stack at a glance
 
@@ -26,6 +26,7 @@ Each post's folder has its own `pyproject.toml` with exact versions and its own 
 | Post | Folder | What the agent learns |
 |---|---|---|
 | 1. [Build a real agent with the Claude Agent SDK for Python, step by step](https://seanreed1111.github.io/blog/claude-agent-sdk-walkthrough/) | [`posts/01-audit-agent`](posts/01-audit-agent) | To read a project's pins, look up new versions and known security problems, and return a checked report |
+| 2. [Let a Claude agent fix your dependencies, and undo it when the tests fail](https://seanreed1111.github.io/blog/claude-agent-sdk-fix-dependencies-with-hooks-and-rollback/) | [`posts/02-fix-pins`](posts/02-fix-pins) | To raise outdated pins itself, with every edit checked, the project's tests as the judge, and a rollback when they fail |
 
 Post 1 also has one branch per part (`part-1-first-agent` to `part-5-validation`), which the post links to. Its folder holds the same code as the last of them.
 

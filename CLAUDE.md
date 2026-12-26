@@ -63,6 +63,7 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 One self-contained project per blog post, under `posts/`. There is no project at the repository root and no shared uv workspace.
 
 - `posts/01-audit-agent`: the first post. Its five `part-*` branches are linked from the live post, so never rewrite or delete them.
+- `posts/02-fix-pins`: the second post. Started as a copy of the first, one commit per step.
 - Each folder has its own exact pins, `uv.lock`, README and `docs/architecture.md`. Folders never import from each other.
 
 ## Build & Test
@@ -76,7 +77,7 @@ uv run mypy
 uv run pytest -m "not live"
 ```
 
-Tests marked `live` call the real Claude API and cost money. Never run them without being asked.
+Tests marked `live` call the real Claude API and cost money. Never run them without being asked. Tests marked `network` (post 2) are free but install packages from PyPI.
 
 ## Conventions
 

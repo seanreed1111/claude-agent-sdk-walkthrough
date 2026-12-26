@@ -1,141 +1,126 @@
-# Post 1: a dependency audit agent
+# Post 2: an agent that fixes what it finds
 
-A small AI agent that checks a Python project's dependencies for outdated versions and known security problems, built step by step with the Claude Agent SDK for Python as a teaching example for developers.
+`dep-doctor fix` upgrades a Python project's outdated dependencies, proves the project still works, and undoes everything if it doesn't. It is a teaching example for developers learning the Claude Agent SDK for Python.
 
 ## Why this exists
 
-Most Python projects pin their dependencies and then forget them. Old pins pile up, and some of those old versions have published security advisories. Checking them by hand is slow, so it rarely happens.
+Finding outdated dependencies is the easy half. The slow half is upgrading them: some new versions break the project, and someone has to work out which. So the list of known problems grows and nothing gets fixed.
 
-This folder builds an agent, `dep-doctor`, that reads a project's `pyproject.toml` and reports what is out of date and what is risky. It is also a walkthrough of the Claude Agent SDK: the same agent grows over five parts, and each part lives on its own branch so you can read or run any stage. Every part is tested without an API key.
+This agent does that second half. It raises the versions the audit flagged, runs the project's own tests, and works out which upgrade broke them. A change stays only if the tests pass. Otherwise the project goes back to exactly how it was. The safety doesn't depend on the AI behaving well: ordinary code checks every edit before it happens and makes the final decision.
 
-This is the code behind [Build a real agent with the Claude Agent SDK for Python, step by step](https://seanreed1111.github.io/blog/claude-agent-sdk-walkthrough/), the first post in the series. The [repository's README](../../README.md) lists the others.
+This folder is the code behind the second post in the series. The [repository's README](../../README.md) lists the others.
 
 ## Tech stack at a glance
 
 | Technology | Version | Why |
 |---|---|---|
 | Python | 3.12+ | Modern typing (`Protocol`, `match`), tested on 3.12, 3.13 and 3.14 |
-| [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop; bundles the Claude Code CLI 2.1.353, so no Node install |
-| anyio | 4.16.0 | The async runtime the SDK uses |
-| [mcp](https://pypi.org/project/mcp/) | 2.4.0 | The official MCP Python SDK, used to write the standalone OSV server |
-| httpx2 | 2.18.1 | Async HTTP for the PyPI lookups, with a mock transport for offline tests |
-| pydantic | 2.14.4 | Typed, validated data |
-| pydantic-settings | 2.16.4 | All configuration in one typed object, read once at startup |
-| uv | 0.14.0 | Installs, locks and runs everything |
-| pytest | 9.2.0 | Offline tests, plus opt-in live tests |
+| [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop, the hooks and the file checkpoints; bundles the Claude Code CLI 2.1.353 |
+| uv | 0.14.0 | Runs everything here, and resolves and tests the project being fixed |
+| packaging | 26.4 | Reads and compares version numbers the way pip does |
+| pydantic / pydantic-settings | 2.14.4 / 2.16.4 | Typed data, and all configuration in one object read once at startup |
+| httpx2 | 2.18.1 | Async HTTP for the PyPI lookups |
+| [mcp](https://pypi.org/project/mcp/) | 2.4.0 | The audit agent's separate OSV server, from post 1 |
+| anyio | 4.16.0 | The async runtime, subprocesses and time limits |
+| pytest | 9.2.0 | Offline tests, plus opt-in network and live tests |
 | ruff / mypy | 0.17.8 / 2.5.0 | Lint, format and strict type checks |
-| zizmor / gitleaks | 1.33.1 / 8.30.1 | CI checks for workflow security and committed secrets |
 
 Exact pins are in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock).
 
-## The five parts
-
-Each branch holds the finished code for that part. This folder holds the same code as part 5, the final one. On a branch the code sits at the root of the repository, not in a folder.
-
-| Part | Branch | What it adds | Status |
-|---|---|---|---|
-| 1 | [`part-1-first-agent`](https://github.com/seanreed1111/claude-agent-sdk-walkthrough/tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
-| 2 | [`part-2-tools-and-permissions`](https://github.com/seanreed1111/claude-agent-sdk-walkthrough/tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
-| 3 | [`part-3-custom-tools`](https://github.com/seanreed1111/claude-agent-sdk-walkthrough/tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | Done |
-| 4 | [`part-4-external-mcp`](https://github.com/seanreed1111/claude-agent-sdk-walkthrough/tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | Done |
-| 5 | [`part-5-validation`](https://github.com/seanreed1111/claude-agent-sdk-walkthrough/tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | Done |
-
-## How it works (part 5, final)
-
-The agent's final answer is now data: an `AuditReport` that the SDK forces into a JSON schema and the CLI validates with Pydantic. Tool inputs are validated the same way, so a malformed package name never reaches PyPI or OSV. The full walkthrough of every piece is in [docs/architecture.md](docs/architecture.md).
+## How it works
 
 ```mermaid
 flowchart LR
-    U[dep-doctor audit PATH] --> O[build_options]
-    O --> Q["query()"]
-    Q --> C[bundled Claude Code CLI]
-    C <--> M[Claude model]
-    M -- Read / Glob --> G{hook, rules, can_use_tool}
-    G --> T[Read / Glob]
-    M -- "pypi_latest_version (PackageQuery)" --> D[in-process server 'deps']
-    D --> P[(pypi.org)]
-    M -- "query_vulnerabilities (validated args)" --> X[osv-mcp server]
-    X --> OSV[(api.osv.dev)]
-    M -- StructuredOutput --> C
-    C -- ResultMessage.structured_output --> V{AuditReport.model_validate}
-    V --> TBL[table and --json file]
+    R[audit report, JSON] --> P["upgrade plan (versions from PyPI)"]
+    P --> A[fixing agent]
+    A -- Edit --> G{edit policy}
+    G -- "not in the plan" --> A
+    G -- ok --> F[pyproject.toml]
+    F --> S{pins resolve?}
+    S -- no --> A
+    A -- finished --> T{project's tests pass?}
+    T -- "no, up to 3 times" --> A
+    A -- run over --> V{program's verdict}
+    V -- proven --> K[changes stay]
+    V -- anything else --> B[rolled back]
 ```
 
-- [`src/dep_doctor/models.py`](src/dep_doctor/models.py) holds `PackageQuery` (tool input) and `AuditReport` (final output).
-- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) passes `PackageQuery.model_json_schema()` to `@tool`. Pass the schema dict, not the class: the SDK turns a Pydantic class into an empty schema.
-- [`src/osv_mcp/server.py`](src/osv_mcp/server.py) puts the same rules on its parameters with `Annotated[str, Field(...)]`.
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) sets `output_format={"type": "json_schema", "schema": AuditReport.model_json_schema()}`; [`src/dep_doctor/agent.py`](src/dep_doctor/agent.py) validates `ResultMessage.structured_output`.
+The code was built in four steps, one commit each:
 
-```bash
-uv run dep-doctor audit examples/sample-project --json report.json
-```
+| Step | What it adds | SDK feature |
+|---|---|---|
+| 1 | Edits, each compared with the plan before it happens | `Edit`, `PreToolUse` hook, `can_use_tool` |
+| 2 | Quick feedback when pins don't fit together | `PostToolUse` hook, in-process MCP tool |
+| 3 | No finishing while the tests fail | `Stop` hook |
+| 4 | A final decision by the program, and rollback | file checkpointing, `rewind_files()` |
 
-To reach the OSV server over HTTP instead of stdio, start it in a second terminal first:
-
-```bash
-uv run osv-mcp --http            # serves http://127.0.0.1:8765/mcp
-DEP_DOCTOR_OSV_USES_HTTP=true uv run dep-doctor audit examples/sample-project
-```
+[docs/architecture.md](docs/architecture.md) covers every piece with code references. The `audit` and `chat` commands from [post 1](../01-audit-agent) are here too and work as before.
 
 ## Setup
 
-You need [uv](https://docs.astral.sh/uv/) 0.14.0 and a Claude API key (or a logged-in Claude Code account).
+You need [uv](https://docs.astral.sh/uv/) 0.14.0 and a Claude API key (or a logged-in Claude Code account). The commands are for Linux, macOS or WSL on Windows.
 
 ```bash
 git clone https://github.com/seanreed1111/claude-agent-sdk-walkthrough
-cd claude-agent-sdk-walkthrough/posts/01-audit-agent
+cd claude-agent-sdk-walkthrough/posts/02-fix-pins
 uv sync
+export ANTHROPIC_API_KEY=...        # or put it in a gitignored .env file here
 ```
 
-Give it your key in one of three ways:
+Settings use the `DEP_DOCTOR_` prefix. The ones for `fix`:
 
-1. An environment variable: `export ANTHROPIC_API_KEY=...`
-2. A `.env` file in the folder you run from (it is gitignored): `ANTHROPIC_API_KEY=...`
-3. Your own `ApiKeyProvider`, for a keyring or secret manager:
-
-```python
-from pydantic import SecretStr
-
-
-class KeyringProvider:
-    def api_key(self) -> SecretStr | None:
-        return SecretStr(my_keyring.get("anthropic"))
-```
-
-With no key at all, the bundled CLI falls back to its own `claude login`.
-
-All other settings use the `DEP_DOCTOR_` prefix, for example `DEP_DOCTOR_MODEL`, `DEP_DOCTOR_MAX_TURNS` and `DEP_DOCTOR_MAX_BUDGET_USD` (default `0.50`). See [`src/dep_doctor/config.py`](src/dep_doctor/config.py). The code never reads environment variables directly; a ruff rule and a test enforce that.
+| Variable | Default | What it does |
+|---|---|---|
+| `DEP_DOCTOR_MAX_BUDGET_USD` | `0.50` | One run stops once it has spent this much |
+| `DEP_DOCTOR_FIX_MAX_TURNS` | `30` | Turn limit for one run |
+| `DEP_DOCTOR_FIX_MAX_RETRIES` | `3` | How often failing tests send the agent back |
+| `DEP_DOCTOR_FIX_CHECK_TIMEOUT_SECONDS` | `300` | Time limit for one resolver or test run |
+| `DEP_DOCTOR_FIX_CHECK_ENV` | `{}` | Extra variables for those runs, as JSON, such as a proxy |
 
 ## Usage
 
+`fix` runs the project's tests, so the project's code and its dependencies' code run on your machine, as you. The tests get a copy of the project and an almost empty environment, without your API key, but that is not a sandbox. For a project you don't fully trust, run all of this in a container.
+
 ```bash
-# Show the agent's options without calling Claude (no key needed)
-uv run dep-doctor audit examples/sample-project --print-options
+cp -r examples/order-emails /tmp/order-emails
 
-# One-shot audit with query()
-uv run dep-doctor audit examples/sample-project
+# Show the plan. Asks PyPI for versions, never calls Claude.
+uv run dep-doctor fix /tmp/order-emails --report examples/order-emails-report.json --dry-run
 
-# Audit, then a follow-up question in the same session with ClaudeSDKClient
-uv run dep-doctor chat examples/sample-project --follow-up "Which upgrade should I do first?"
+# Fix it. Costs money: stops at DEP_DOCTOR_MAX_BUDGET_USD.
+uv run dep-doctor fix /tmp/order-emails --report examples/order-emails-report.json --trust-project-code
 ```
 
-A run costs real money on your API key. Each run stops at `DEP_DOCTOR_MAX_BUDGET_USD`.
+For your own project, commit your work, then let the audit write the report:
+
+```bash
+uv run dep-doctor audit PATH --json report.json
+uv run dep-doctor fix PATH --report report.json --trust-project-code
+```
+
+`fix` needs pins written as `name==version` in `[project].dependencies`, each in one place only, and tests that pass with `uv run python -m pytest` on the Python that runs `dep-doctor`. It never changes your code. The report for the example was written by hand from public advisory data, so you can try `fix` without paying for an audit.
 
 ## Testing
 
 ```bash
 uv run ruff check && uv run ruff format --check
 uv run mypy
-uv run pytest            # offline: no key, no network
+uv run pytest            # offline: no key, nothing leaves your machine
 ```
 
-Live tests call the real API and are skipped unless you opt in:
+The offline tests include the real Claude Code CLI. [`tests/scripted_api.py`](tests/scripted_api.py) stands in for the Claude API on localhost and plays a scripted model, so hooks, permissions and checkpoints are the real ones.
+
+Two more sets are opt-in:
 
 ```bash
-DEP_DOCTOR_TESTS_USE_LIVE_API=true uv run pytest -m live
+# The whole fix with real uv, PyPI and pytest, and a scripted model. Free, no key.
+DEP_DOCTOR_TESTS_USE_NETWORK=true uv run pytest -m network -s
+
+# The real model. The run stops once it has spent $0.50.
+DEP_DOCTOR_TESTS_USE_LIVE_API=true uv run pytest -m live tests/live/test_live_fix.py -s
 ```
 
-CI runs lint, types and offline tests on Python 3.12, 3.13 and 3.14, plus zizmor and gitleaks. Live tests never run in CI. Fake secrets in tests contain `FAKEFAKEFAKE`, which the gitleaks config allows.
+CI runs lint, types and the offline tests on Python 3.12, 3.13 and 3.14, plus zizmor and gitleaks. Fake secrets contain `FAKEFAKEFAKE`.
 
 ## License
 
