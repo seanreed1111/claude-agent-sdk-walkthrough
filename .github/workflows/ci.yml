@@ -13,13 +13,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every folder under posts/ is tested, so a new post can't be forgotten here.
+  posts:
+    name: find post folders
+    runs-on: ubuntu-24.04
+    outputs:
+      folders: ${{ steps.find.outputs.folders }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: |
+          folders="$(find posts -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | jq -Rnc '[inputs]')"
+          echo "folders=${folders}" >> "${GITHUB_OUTPUT}"
+
   test:
-    name: lint, types, tests (Python ${{ matrix.python }})
+    name: ${{ matrix.post }} (Python ${{ matrix.python }})
+    needs: posts
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
+        post: ${{ fromJSON(needs.posts.outputs.folders) }}
         python: ["3.12", "3.13", "3.14"]
+    defaults:
+      run:
+        working-directory: posts/${{ matrix.post }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

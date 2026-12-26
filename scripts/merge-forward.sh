@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Merge each part branch into the next one, then the last part into main.
+# Merge each of post 1's part branches into the next one.
 # Use after fixing a bug on an earlier part branch. Always merges, never rebases,
 # so links to older commits keep working. Stops at the first conflict.
+#
+# main is not merged: there, the same code lives in posts/01-audit-agent/. Bring the
+# fix over with the command this script prints at the end.
 set -euo pipefail
 
 BRANCHES=(
@@ -10,7 +13,6 @@ BRANCHES=(
   part-3-custom-tools
   part-4-external-mcp
   part-5-validation
-  main
 )
 
 if [[ -n "$(git status --porcelain)" ]]; then
@@ -36,3 +38,6 @@ done
 
 git switch "${start}"
 echo "merge-forward: done. Review, run the tests on each branch, then push them."
+echo "Then, on a branch from main, copy the fix into post 1's folder:"
+echo "  git diff origin/part-5-validation part-5-validation -- src tests docs examples pyproject.toml uv.lock \\"
+echo "    | git apply --directory=posts/01-audit-agent"
