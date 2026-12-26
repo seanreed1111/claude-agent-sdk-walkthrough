@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
 from claude_agent_sdk import PermissionResultAllow, ProcessError
 
 from read_a_run.scripted_api import call
-from tests.helpers import Play, cat_secret, run, run_all, write_file
+from tests.helpers import Play, Ran, cat_secret, run, run_all, write_file
 
 pytestmark = pytest.mark.anyio
 
@@ -73,6 +74,21 @@ async def test_a_path_rule_for_write_is_spelled_edit() -> None:
         "Write(/out.txt)": False,  # looks right, matches nothing
         "Edit(/out.txt)": True,
         "Edit(/report.md)": False,
+    }
+
+
+async def test_a_bare_write_reaches_beyond_the_project() -> None:
+    def overwrite_outside(repo: Path) -> Play:
+        path = str(repo.parent / "home" / "note.txt")
+        return Play([call("Write", file_path=path, content="hi")])
+
+    def try_rule(rule: str) -> Callable[[], Awaitable[Ran]]:
+        return lambda: run(overwrite_outside, permission_mode="dontAsk", allowed_tools=[rule])
+
+    ran = await run_all({rule: try_rule(rule) for rule in ("Write", "Edit(/report.md)")})
+    assert {rule: r.denied for rule, r in ran.items()} == {
+        "Write": [],
+        "Edit(/report.md)": ["Write"],
     }
 
 
