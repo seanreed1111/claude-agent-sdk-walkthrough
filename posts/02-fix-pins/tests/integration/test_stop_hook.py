@@ -68,6 +68,17 @@ async def test_max_turns_ends_the_run_without_asking_the_hook(harness: FixHarnes
     assert len(checks.tested) == 1  # only the check before the run
 
 
+async def test_the_budget_ends_the_run_without_asking_the_hook(harness: FixHarness) -> None:
+    checks = FakeChecks(passes=needs_jinja_30)
+    run = await harness.run(
+        [[harness.read()], [harness.bump("jinja2", "3.0.3", "3.1.6")], [say("done")]],
+        checks,
+        max_budget_usd=0.0001,  # less than one scripted response costs
+    )
+    assert run.code == 1 and "error_max_budget_usd" in run.output
+    assert len(checks.tested) == 1  # only the check before the run
+
+
 async def test_a_structured_answer_ends_the_run_over_the_hooks_objection(
     harness: FixHarness,
 ) -> None:
