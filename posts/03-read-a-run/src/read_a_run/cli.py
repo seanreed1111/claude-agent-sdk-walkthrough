@@ -58,13 +58,14 @@ async def show_repaired(settings: Settings) -> None:
 
 async def show_steps(settings: Settings) -> None:
     """The same run again and again, with one more choice fixed each time."""
-    for count, step in enumerate(STEPS, start=1):
+    questions = ["As found", *(step.question for step in STEPS)]
+    for count, question in enumerate(questions):
         with Lab(AuditModel) as lab:
             options = options_after(count, lab.repo, settings)
             result = await last_result(lab.query(prompt=PROMPT, options=options))
             wrote = file_stamp(lab.repo / "report.md") is not None
             leaks = lab.secret_leaks()
-            print(f"{count}. {step.question}")
+            print(f"{count}. {question}")
             print(f"   outcome  {read_outcome(result, wrote_report=wrote)}")
             print(f"   Bash     {'available' if 'Bash' in offered_tools(lab.requests[0]) else '-'}")
             print(f"   loaded   {_listed(lab.loaded())}")
