@@ -67,7 +67,7 @@ Settings use the `DEP_DOCTOR_` prefix:
 |---|---|---|
 | `DEP_DOCTOR_MODEL` | `claude-sonnet-5-5` | Model for the supervisor |
 | `DEP_DOCTOR_SPECIALIST_MODEL` | `claude-sonnet-5-5` | Model for the specialists |
-| `DEP_DOCTOR_MAX_TRIES` | `3` | Invalid reports or final answers per agent, and invalid calls per specialist and package |
+| `DEP_DOCTOR_MAX_TRIES` | `3` | Rejected reports per task, rejected final answers per run, and refused calls in a row per specialist (times the number of packages) |
 | `DEP_DOCTOR_MAX_TURNS` | `12` | Turn limit for the supervisor |
 | `DEP_DOCTOR_SPECIALIST_MAX_TURNS` | `12` | Turn limit for one specialist on one task |
 | `DEP_DOCTOR_MAX_BUDGET_USD` | `1.00` | Spending limit for the supervisor's run, subagents included |

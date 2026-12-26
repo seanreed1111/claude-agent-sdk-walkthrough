@@ -238,7 +238,7 @@ def make_team_server(desk: Desk, team: Team) -> McpSdkServerConfig:
             assignment = Assignment.model_validate(args)  # the hook has checked it already
             try:
                 case = desk.cases[await consult(desk, team, role, assignment)]
-            except Refused as exc:
+            except Refused as exc:  # two calls for the same work in one turn
                 return text_result(str(exc), is_error=True)
             assert case.outcome is not None
             return text_result(as_json(case.outcome))
@@ -265,7 +265,8 @@ def build_team_options(
         if name == "StructuredOutput":
             return check_review(desk, data["tool_input"])
         role = roles[name]
-        return tries.check(role, assignment_problem(json.dumps(data["tool_input"]))) or {}
+        raw = json.dumps(data["tool_input"])
+        return tries.check(role, assignment_problem(desk, role, raw)) or {}
 
     return ClaudeAgentOptions(
         system_prompt="You lead a team that reviews dependency upgrades. You can't look anything "

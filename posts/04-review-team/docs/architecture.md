@@ -68,8 +68,9 @@ All in `contracts.py`. Every model is strict: no unknown fields, no text where a
 `Desk` (`src/dep_doctor/desk.py::46`) records one `Case` per task: role, task, outcome, and how often an answer was rejected.
 
 - `assign()` (`src/dep_doctor/desk.py::69`) turns an `Assignment` into a complete task, or raises `Refused` with a sentence for the supervisor. The usage task gets the breaking changes straight from the filed changes report, so the supervisor never copies them.
-- `_refuse_pointless_repeats()` (`src/dep_doctor/desk.py::88`) applies `next_step`: no repeat of a finished or hopeless task, a reworded focus where the task was unclear, and two attempts at most.
-- `read()` (`src/dep_doctor/desk.py::120`) checks an answer and counts rejections. `file()` (`src/dep_doctor/desk.py::146`) records the outcome. `close()` (`src/dep_doctor/desk.py::139`) runs when the review ends and files a `Lost: cut_off` for anyone still working.
+- `complete()` (`src/dep_doctor/desk.py::76`) does that work without opening a case, so the hook can count a refusal as a try.
+- `_refuse_pointless_repeats()` (`src/dep_doctor/desk.py::92`) applies `next_step`: no repeat of a finished or hopeless task, a reworded focus where the task was unclear, and two attempts at most.
+- `read()` (`src/dep_doctor/desk.py::124`) checks an answer and counts rejections. `file()` (`src/dep_doctor/desk.py::150`) records the outcome. `close()` (`src/dep_doctor/desk.py::143`) runs when the review ends and files a `Lost: cut_off` for anyone still working.
 
 ## 4. Checks a schema can't make
 
@@ -77,20 +78,20 @@ All in `contracts.py`. Every model is strict: no unknown fields, no text where a
 
 ## 5. Route 1: subagents and hooks
 
-`build_subagent_options()` (`src/dep_doctor/subagents.py::86`) sets up one run. `Handoffs` (`src/dep_doctor/handoffs.py::112`) holds what makes its hand-offs strict:
+`build_subagent_options()` (`src/dep_doctor/subagents.py::86`) sets up one run. `Handoffs` (`src/dep_doctor/handoffs.py::114`) holds what makes its hand-offs strict:
 
 | When | Hook | What it does |
 |---|---|---|
-| before every tool call | `before_tool` (`src/dep_doctor/handoffs.py::123`) | allows each agent only its own tools, by `agent_type` |
-| before `Agent` | `_check_assignment` (`src/dep_doctor/handoffs.py::164`) | validates the prompt and replaces it with the complete task; drops a `model` the supervisor tried to set |
-| before `file_*` | `_check_filing` (`src/dep_doctor/handoffs.py::194`) | validates the report or failure, counts tries, ends them after `max_tries` |
+| before every tool call | `before_tool` (`src/dep_doctor/handoffs.py::125`) | allows each agent only its own tools, by `agent_type` |
+| before `Agent` | `_check_assignment` (`src/dep_doctor/handoffs.py::166`) | validates the prompt and replaces it with the complete task; drops a `model` the supervisor tried to set |
+| before `file_*` | `_check_filing` (`src/dep_doctor/handoffs.py::193`) | validates the report or failure, counts tries, ends them after `max_tries` |
 | before `StructuredOutput` | `check_review` (`src/dep_doctor/handoffs.py::64`) | see [section 7](#7-the-final-review) |
-| after a look-up | `after_lookup` (`src/dep_doctor/handoffs.py::151`) | remembers which specialist found out what |
-| a subagent stops | `hold_until_filed` (`src/dep_doctor/handoffs.py::235`) | sends it back up to three times if it filed nothing |
-| after `Agent` | `settle` (`src/dep_doctor/handoffs.py::252`) | files a `Lost` if nothing was filed, and replaces the subagent's closing text with the outcome on file |
-| `Agent` failed | `settle_crash` (`src/dep_doctor/handoffs.py::274`) | files a `Lost` after an API error and tells the supervisor |
+| after a look-up | `after_lookup` (`src/dep_doctor/handoffs.py::153`) | remembers which specialist found out what |
+| a subagent stops | `hold_until_filed` (`src/dep_doctor/handoffs.py::234`) | sends it back up to three times if it filed nothing |
+| after `Agent` | `settle` (`src/dep_doctor/handoffs.py::251`) | files a `Lost` if nothing was filed, and replaces the subagent's closing text with the outcome on file |
+| `Agent` failed | `settle_crash` (`src/dep_doctor/handoffs.py::273`) | files a `Lost` after an API error and tells the supervisor |
 
-A filing tool's own code (`src/dep_doctor/handoffs.py::221`) only records. It can't see which subagent called it, and the SDK's JSON Schema check runs before it. The hook sees both the caller and the raw input.
+A filing tool's own code (`src/dep_doctor/handoffs.py::220`) only records. It can't see which subagent called it, and the SDK's JSON Schema check runs before it. The hook sees both the caller and the raw input.
 
 Two environment settings matter as much as the hooks (`src/dep_doctor/subagents.py::51`): `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` makes the supervisor wait, so `PostToolUse` sees the report and not "launched", and `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` leaves only our three roles.
 
@@ -111,8 +112,8 @@ Two environment settings matter as much as the hooks (`src/dep_doctor/subagents.
 
 | Limit | Where it is set | What it counts | At the limit |
 |---|---|---|---|
-| tries for a bad `Agent` or `ask_*` call | `Tries` (`src/dep_doctor/handoffs.py::77`) | invalid calls in a row for one role, three for each package under review | the role is closed, and the final review may do without it |
-| tries for a subagent's report | `_check_filing` (`src/dep_doctor/handoffs.py::194`) | rejected filings per task | `Lost: invalid_report` |
+| tries for a bad `Agent` or `ask_*` call | `Tries` (`src/dep_doctor/handoffs.py::77`) | refused calls in a row for one role; the limit is three times the number of packages | the role is closed, and the final review may do without it |
+| tries for a subagent's report | `_check_filing` (`src/dep_doctor/handoffs.py::193`) | rejected filings per task | `Lost: invalid_report` |
 | tries for structured output | `MAX_STRUCTURED_OUTPUT_RETRIES` in `base_options` (`src/dep_doctor/subagents.py::51`) | invalid answers in one run, in total | `error_max_structured_output_retries` |
 | attempts per task | `Desk.max_attempts` (`src/dep_doctor/desk.py::47`) | assignments of the same work | `Refused` |
 | `max_turns`, `maxTurns` | the two option builders | turns of that one agent | `error_max_turns`, or `Lost: turn_limit` |
@@ -121,7 +122,7 @@ Two environment settings matter as much as the hooks (`src/dep_doctor/subagents.
 
 ## 9. Ending a run
 
-`SdkRunner` (`src/dep_doctor/runner.py::21`) uses `ClaudeSDKClient` and stops at the first result. Reading on with `query()` after a budget error, with hooks in place, kept a subagent working in our tests for as long as we watched. `test_reading_on_after_a_budget_error_keeps_the_subagent_spending` pins that down.
+`SdkRunner` (`src/dep_doctor/runner.py::21`) uses `ClaudeSDKClient` and stops at the first result. Reading on with `query()` after a budget error, with hooks or an in-process MCP server in place, kept a subagent working in our tests for as long as we watched. `test_reading_on_after_a_budget_error_keeps_the_subagent_spending` pins that down.
 
 ## 10. What this does not protect against
 

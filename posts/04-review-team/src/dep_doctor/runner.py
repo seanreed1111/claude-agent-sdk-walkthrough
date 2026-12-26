@@ -21,10 +21,11 @@ class AgentRunner(Protocol):
 class SdkRunner:
     """``AgentRunner`` that hands over the result and then closes the run.
 
-    ``query()`` would read on after the result, which is a trap here: when a budget runs out
-    inside a subagent, the result says so, but with hooks in place the subagent keeps going,
-    and keeps spending, until somebody closes the run. ``receive_response()`` ends at the
-    first result, and leaving the ``async with`` stops the process.
+    ``query()`` would read on after the result, which is a trap here. When a budget runs out
+    inside a subagent, the result says so. But with hooks or an in-process MCP server in
+    place, the subagent keeps going, and spending, until somebody closes the run.
+    ``receive_response()`` ends at the first result, and leaving the ``async with`` stops
+    the process.
 
     That is safe only because nothing works in the background: see ``base_options()``.
     """

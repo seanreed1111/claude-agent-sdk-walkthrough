@@ -67,16 +67,20 @@ class Desk:
         return len(self._cases_for(role, canonicalize_name(package)))
 
     def assign(self, task_id: str, role: Role, assignment: Assignment) -> Task:
-        """Turn the supervisor's few words into a complete task, or raise ``Refused``."""
+        """Open a case for a complete task, or raise ``Refused``."""
+        task = self.complete(role, assignment)
+        self.cases[task_id] = Case(role, task)
+        self._log(f"{role}({canonicalize_name(task.package)}): asked")
+        return task
+
+    def complete(self, role: Role, assignment: Assignment) -> Task:
+        """The supervisor's few words, plus everything the program knows already."""
         package = canonicalize_name(assignment.package)
         upgrade = self.upgrades.get(package)
         if upgrade is None:
             raise Refused(f"{package} is not under review. Choose from: {', '.join(self.upgrades)}")
         self._refuse_pointless_repeats(role, package, assignment)
-        task = self._complete(role, upgrade, assignment.focus)
-        self.cases[task_id] = Case(role, task)
-        self._log(f"{role}({package}): asked")
-        return task
+        return self._task(role, upgrade, assignment.focus)
 
     def _cases_for(self, role: Role, package: str) -> list[Case]:
         return [
@@ -103,7 +107,7 @@ class Desk:
                 if failure.next_step == "reword" and new.focus == last.task.focus:
                     raise Refused("the task was unclear: say what you need in 'focus'")
 
-    def _complete(self, role: Role, upgrade: Upgrade, focus: str | None) -> Task:
+    def _task(self, role: Role, upgrade: Upgrade, focus: str | None) -> Task:
         match role:
             case "security":
                 return SecurityTask(**upgrade.model_dump(), focus=focus)

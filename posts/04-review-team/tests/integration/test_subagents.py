@@ -62,6 +62,7 @@ async def test_a_specialist_gets_a_complete_task_and_its_own_prompt(harness: Rev
         (delegate("security", "left-pad"), "left-pad is not under review"),
         (delegate("usage"), "ask the changes specialist first"),
         (delegate("general-purpose"), "subagent_type must be one of"),
+        (delegate("fork"), "subagent_type must be one of"),
         (call("Agent", description="x", prompt="{}"), "subagent_type must be one of"),
         (call("Read", file_path="pyproject.toml"), "Read is not one of your tools"),
     ],
@@ -90,6 +91,15 @@ async def test_three_bad_calls_in_a_row_are_the_last(harness: ReviewHarness) -> 
     assert "security" not in cast.requests
     # The review can still be finished. It just can't claim to know the severity.
     assert run.code == 0 and "3.1.6: upgrade (severity unknown)" in run.output
+
+
+async def test_a_call_that_makes_no_sense_counts_as_a_try_too(harness: ReviewHarness) -> None:
+    too_early = delegate("usage")
+    cast = Cast([[too_early]] * 4, **good_team())
+    await harness.run("subagents", cast)
+    answers = tool_results(cast.requests["supervisor"][-1])
+    assert "ask the changes specialist first" in answers[1]
+    assert "No more tries for usage" in answers[2] and "No more tries" in answers[3]
 
 
 async def test_the_supervisor_cannot_change_the_specialists_model(harness: ReviewHarness) -> None:

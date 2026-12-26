@@ -257,10 +257,19 @@ async def test_api_errors_are_retried_with_growing_pauses_and_cost_no_turn(lab) 
     assert results(messages)[0].is_error and results(messages)[0].num_turns == 1
 
 
-async def test_reading_on_after_a_budget_error_keeps_the_subagent_spending(lab) -> None:
-    async def nothing(data, tool_use_id, context):
-        return {}
+async def _nothing(data, tool_use_id, context):
+    return {}
 
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"hooks": {"PreToolUse": [HookMatcher(hooks=[_nothing])]}},
+        {"mcp_servers": {"s": create_sdk_mcp_server("s", tools=[])}},
+    ],
+    ids=["hook", "server"],
+)
+async def test_reading_on_after_a_budget_error_keeps_the_subagent_spending(lab, extra) -> None:
     model = Model([[ask_helper()], [say("done")]], [READ])
     messages, _ = await lab(
         model,
@@ -268,8 +277,8 @@ async def test_reading_on_after_a_budget_error_keeps_the_subagent_spending(lab) 
         env=FOREGROUND,
         tools=["Agent", "Read"],
         agents=helper(tools=["Read"]),
-        hooks={"PreToolUse": [HookMatcher(hooks=[nothing])]},
         max_budget_usd=0.001,
+        **extra,
     )
     [result] = results(messages)
     assert result.subtype == "error_max_budget_usd"

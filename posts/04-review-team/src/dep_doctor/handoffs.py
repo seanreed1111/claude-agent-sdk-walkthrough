@@ -100,12 +100,14 @@ class Tries:
         return deny(f"No more tries for {role}. Don't ask it again: go on without it.")
 
 
-def assignment_problem(raw: str | bytes) -> str | None:
-    """Why this JSON is not an ``Assignment``, in words for the supervisor."""
+def assignment_problem(desk: Desk, role: Role, raw: str) -> str | None:
+    """Why this JSON can't become a task, in words for the supervisor."""
     try:
-        Assignment.model_validate_json(raw)
+        desk.complete(role, Assignment.model_validate_json(raw))
     except ValidationError as exc:
         return f"The assignment must be one JSON object like the schema.\n{explain(exc)}"
+    except Refused as exc:
+        return str(exc)
     return None
 
 
@@ -167,13 +169,10 @@ class Handoffs:
         if role not in SPECIALISTS:
             return deny(f"subagent_type must be one of: {', '.join(SPECIALISTS)}")
         raw = str(tool_input.get("prompt", ""))
-        denial = self._tries.check(role, assignment_problem(raw))
+        denial = self._tries.check(role, assignment_problem(self._desk, role, raw))
         if denial:
             return denial
-        try:
-            task = self._desk.assign(task_id, role, Assignment.model_validate_json(raw))
-        except Refused as exc:
-            return deny(str(exc))
+        task = self._desk.assign(task_id, role, Assignment.model_validate_json(raw))
         prompt = json.dumps({"task_id": task_id, "task": task.model_dump()})
         return {
             "hookSpecificOutput": {
