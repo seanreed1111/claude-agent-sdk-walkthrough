@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     fix_max_turns: int = Field(
         default=30, ge=1, description="Hard cap on agent loop turns for `dep-doctor fix`."
     )
+    fix_check_timeout_seconds: float = Field(
+        default=300, gt=0, description="Time limit for one check during `dep-doctor fix`."
+    )
+    fix_check_env: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Extra environment variables for those checks, as JSON, such as a proxy or a "
+            "private index. They start from an almost empty environment."
+        ),
+    )
     osv_uses_http: bool = Field(
         default=False,
         description="Reach the OSV MCP server over streamable HTTP instead of stdio.",

@@ -13,6 +13,7 @@ from typing import Any
 from dep_doctor.permissions import path_policy
 from dep_doctor.pins import Pin, PinsUnreadable, parse_pin, read_dependencies
 from dep_doctor.plan import UpgradePlan
+from dep_doctor.tools import CHECKS_TOOL
 
 FIX_TOOLS = ("Read", "Glob", "Edit")
 
@@ -23,6 +24,8 @@ def fix_policy(
     """Return a reason to deny this tool call, or ``None`` to let it through."""
     if tool_name == "Edit":
         return edit_policy(project_dir, plan, tool_input)
+    if tool_name == CHECKS_TOOL:
+        return None
     return path_policy(project_dir, tool_name, tool_input)
 
 

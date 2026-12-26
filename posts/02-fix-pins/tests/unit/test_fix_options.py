@@ -13,7 +13,7 @@ from claude_agent_sdk import (
 from dep_doctor.fix_options import build_fix_options
 from dep_doctor.keys import StaticKeyProvider
 from dep_doctor.plan import UpgradePlan
-from tests.fakes import FAKE_KEY, make_settings
+from tests.fakes import FAKE_KEY, FakeChecks, make_settings
 
 PROJECT = Path(__file__).parents[2] / "examples" / "order-emails"
 EMPTY_PLAN = UpgradePlan(upgrades=[], skipped=[])
@@ -21,14 +21,18 @@ EMPTY_PLAN = UpgradePlan(upgrades=[], skipped=[])
 
 def options() -> ClaudeAgentOptions:
     return build_fix_options(
-        make_settings(fix_max_turns=7), PROJECT, StaticKeyProvider(FAKE_KEY), EMPTY_PLAN
+        make_settings(fix_max_turns=7, fix_check_timeout_seconds=60),
+        PROJECT,
+        StaticKeyProvider(FAKE_KEY),
+        EMPTY_PLAN,
+        FakeChecks(),
     )
 
 
 def test_edits_always_need_a_yes() -> None:
     built = options()
     assert built.tools == ["Read", "Glob", "Edit"]
-    assert "Edit" not in built.allowed_tools
+    assert built.allowed_tools == []  # so the callback is asked about every edit
     assert built.permission_mode == "default"
     assert built.can_use_tool is not None
 
@@ -54,3 +58,14 @@ async def test_the_callback_applies_the_policy_too() -> None:
     denied = await can_use_tool("Bash", {"command": "ls"}, context)
     assert isinstance(allowed, PermissionResultAllow)
     assert isinstance(denied, PermissionResultDeny)
+
+
+def test_the_resolve_hook_outlives_the_check_it_runs() -> None:
+    [matcher] = (options().hooks or {})["PostToolUse"]
+    assert matcher.matcher == "Edit" and matcher.on_failure == "block"
+    assert matcher.timeout is not None and matcher.timeout > 60
+
+
+def test_the_only_mcp_tool_reads_check_output() -> None:
+    built = options()
+    assert isinstance(built.mcp_servers, dict) and list(built.mcp_servers) == ["checks"]

@@ -9,7 +9,7 @@ import pytest
 
 from dep_doctor.cli import _parser, run_fix
 from dep_doctor.keys import StaticKeyProvider
-from tests.fakes import FAKE_KEY, FakeIndex, make_settings
+from tests.fakes import FAKE_KEY, FakeChecks, FakeIndex, make_settings
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 PROJECT = EXAMPLES / "order-emails"
@@ -29,6 +29,7 @@ async def fix_command(*argv: str) -> tuple[int, str]:
         make_settings(),
         StaticKeyProvider(FAKE_KEY),
         FakeIndex(LATEST),
+        FakeChecks(),
         never_connect,
         out,
     )

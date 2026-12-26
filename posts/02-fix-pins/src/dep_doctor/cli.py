@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import shutil
 import sys
+import tempfile
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
@@ -17,6 +19,7 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 from dep_doctor.agent import AuditFailed, audit
 from dep_doctor.chat import chat
+from dep_doctor.checks import ProjectChecks, SubprocessRunner, UvChecks
 from dep_doctor.config import Settings
 from dep_doctor.fix_options import build_fix_options
 from dep_doctor.fixer import Connect, FixResult, fix
@@ -130,11 +133,20 @@ def _load_report(path: Path) -> AuditReport:
         raise SystemExit(f"dep-doctor: can't use the report {path}: {exc}") from exc
 
 
+def _uv_checks(settings: Settings, scratch: Path) -> UvChecks:
+    uv = shutil.which("uv")
+    if uv is None:
+        raise SystemExit("dep-doctor: fix needs uv on the PATH")
+    runner = SubprocessRunner(settings.fix_check_timeout_seconds)
+    return UvChecks(Path(uv), scratch, runner, settings.fix_check_env)
+
+
 async def run_fix(
     args: argparse.Namespace,
     settings: Settings,
     key_provider: ApiKeyProvider,
     index: PackageIndex,
+    checks: ProjectChecks,
     connect: Connect,
     out: TextIO,
 ) -> int:
@@ -148,7 +160,7 @@ async def run_fix(
     print_plan(plan, out)
     if args.dry_run or not plan.upgrades:
         return 0
-    options = build_fix_options(settings, project_dir, key_provider, plan)
+    options = build_fix_options(settings, project_dir, key_provider, plan, checks)
     result = await fix(connect, options, project_dir, plan, out)
     print_fix_result(result, out)
     return 0 if result.is_ok else 1
@@ -178,7 +190,11 @@ async def _main(args: argparse.Namespace, settings: Settings) -> int:
         if args.command == "audit":
             return await run_audit(args, settings, key_provider, index, SdkRunner(), sys.stdout)
         if args.command == "fix":
-            return await run_fix(args, settings, key_provider, index, ClaudeSDKClient, sys.stdout)
+            with tempfile.TemporaryDirectory(prefix="dep-doctor-") as scratch:
+                checks = _uv_checks(settings, Path(scratch))
+                return await run_fix(
+                    args, settings, key_provider, index, checks, ClaudeSDKClient, sys.stdout
+                )
         options = build_options(settings, _project_dir(args.path), key_provider, index)
         # A conversation answers in prose, so drop the report schema for chat.
         options = dataclasses.replace(options, output_format=None)

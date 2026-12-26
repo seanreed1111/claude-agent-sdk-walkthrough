@@ -64,7 +64,7 @@ async def test_shortcuts_skip_the_callback_but_not_the_hook(
             [harness.bump("urllib3", "1.26.18", "2.8.1")],
             [say("done")],
         ],
-        tweak,
+        tweak=tweak,
     )
     assert asked == []  # the callback was never asked, not even about 99.0
     assert "99.0 is not allowed" in run.output  # the hook still was
@@ -77,7 +77,7 @@ async def test_without_the_shortcuts_the_callback_approves_each_edit(harness: Fi
 
     run = await harness.run(
         [[harness.read()], [harness.bump("urllib3", "1.26.18", "2.8.1")], [say("done")]],
-        no_callback,
+        tweak=no_callback,
     )
     # The hook had no objection, but nothing approved the edit, so it didn't happen.
     assert run.pyproject == harness.original

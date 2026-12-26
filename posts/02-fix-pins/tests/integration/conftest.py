@@ -14,9 +14,10 @@ import pytest
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 from dep_doctor.chat import ChatClient
+from dep_doctor.checks import ProjectChecks
 from dep_doctor.cli import _parser, run_fix
 from dep_doctor.keys import StaticKeyProvider
-from tests.fakes import FAKE_KEY, FakeIndex, make_settings
+from tests.fakes import FAKE_KEY, FakeChecks, FakeIndex, make_settings
 from tests.scripted_api import Block, ScriptedApi, call
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
@@ -59,6 +60,7 @@ class FixHarness:
     async def run(
         self,
         turns: list[list[Block]],
+        checks: ProjectChecks | None = None,
         tweak: Callable[[ClaudeAgentOptions], ClaudeAgentOptions] = lambda options: options,
         **settings: Any,
     ) -> FixRun:
@@ -83,6 +85,7 @@ class FixHarness:
                 make_settings(**settings),
                 StaticKeyProvider(FAKE_KEY),
                 FakeIndex(LATEST),
+                checks or FakeChecks(),
                 connect,
                 out,
             )

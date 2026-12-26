@@ -14,6 +14,7 @@ from claude_agent_sdk import McpSdkServerConfig, ToolAnnotations, create_sdk_mcp
 from claude_agent_sdk.types import McpHttpServerConfig, McpStdioServerConfig
 from pydantic import ValidationError
 
+from dep_doctor.checks import CheckLog
 from dep_doctor.config import Settings
 from dep_doctor.models import PackageQuery
 from dep_doctor.pypi import PackageIndex, PackageIndexError, PackageNotFound
@@ -23,6 +24,9 @@ PYPI_TOOL = f"mcp__{SERVER_KEY}__pypi_latest_version"
 
 OSV_SERVER_KEY = "osv"
 OSV_TOOL = f"mcp__{OSV_SERVER_KEY}__query_vulnerabilities"
+
+CHECKS_SERVER_KEY = "checks"
+CHECKS_TOOL = f"mcp__{CHECKS_SERVER_KEY}__last_output"
 
 # Pass the JSON schema dict, never the model class: in claude-agent-sdk 0.2.200 a
 # Pydantic class given to @tool becomes an empty schema.
@@ -63,6 +67,21 @@ def make_deps_server(index: PackageIndex) -> McpSdkServerConfig:
         return _text(f"{name} {version}")
 
     return create_sdk_mcp_server(name=SERVER_KEY, version="1.0.0", tools=[pypi_latest_version])
+
+
+def make_checks_server(log: CheckLog) -> McpSdkServerConfig:
+    """Lets the fixing agent read the newest check's output, as data."""
+
+    @tool(
+        "last_output",
+        "Return the raw output of the newest check on the project (resolver or tests).",
+        {"type": "object", "properties": {}, "additionalProperties": False},
+        annotations=ToolAnnotations(readOnlyHint=True),
+    )
+    async def last_output(args: dict[str, Any]) -> dict[str, Any]:
+        return _text(log.output)
+
+    return create_sdk_mcp_server(name=CHECKS_SERVER_KEY, version="1.0.0", tools=[last_output])
 
 
 def osv_server_config(settings: Settings) -> McpStdioServerConfig | McpHttpServerConfig:

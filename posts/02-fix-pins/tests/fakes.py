@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 from claude_agent_sdk import (
@@ -16,6 +17,7 @@ from claude_agent_sdk import (
 )
 from pydantic import SecretStr
 
+from dep_doctor.checks import CheckResult
 from dep_doctor.config import Settings
 from dep_doctor.pypi import PackageNotFound
 from osv_mcp.osv import Advisory
@@ -107,6 +109,20 @@ class FakeVulnDB:
         if (package, version) == ("requests", "2.25.0"):
             return [Advisory(id="GHSA-j8r2-6x86-q33q", aliases=["CVE-2023-32681"])]
         return []
+
+
+class FakeChecks:
+    """ProjectChecks that judge ``pyproject.toml`` with plain functions, running nothing."""
+
+    def __init__(self, resolves: Callable[[str], bool] = lambda text: True) -> None:
+        self._resolves = resolves
+        self.resolved: list[str] = []
+
+    async def resolve(self, project_dir: Path) -> CheckResult:
+        text = (project_dir / "pyproject.toml").read_text()
+        self.resolved.append(text)
+        ok = self._resolves(text)
+        return CheckResult(ok, "" if ok else "RESOLVER OUTPUT: no version of urllib3==2.7.9")
 
 
 SAMPLE_REPORT: dict[str, Any] = {
