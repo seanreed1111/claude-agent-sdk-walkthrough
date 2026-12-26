@@ -89,7 +89,7 @@ The plan is the same on every run. When the outcome changes, the options changed
 
 ## 6. What the tests cover
 
-One file per choice, `tests/test_1_did_it_work.py` to `tests/test_7_what_stops_it.py`. Each table in the post is an assertion in one of them. `tests/helpers.py` runs one prompt in a fresh lab and returns what came of it. `run_all` starts several labs at once, since they share nothing.
+One file per choice, `tests/test_1_did_it_work.py` to `tests/test_7_what_stops_it.py`. The post's tables of results are assertions in them. `tests/helpers.py` runs one prompt in a fresh lab and returns what came of it. `run_all` starts several labs at once, since they share nothing.
 
 `tests/test_type_checker.py` runs mypy on `flawed.py` and checks that it finds two of the flaws and no more. The project's own mypy run skips that file and `exercise.py`.
 

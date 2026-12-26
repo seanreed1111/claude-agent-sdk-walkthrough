@@ -6,7 +6,7 @@ Shows, on your own machine and for free, how a harmless-looking AI agent script 
 
 An AI agent can finish, say "success" and have done nothing. It can also open a file it should never have seen. Often one line of setup code is the cause, and the line looks fine, so it gets through code review.
 
-This folder makes those mistakes visible. It runs a flawed script in a sealed test lab, compares what the script says with what really happened, and then fixes one choice at a time until the story and the facts agree. The checks behind every claim are ordinary automated tests, so you can rerun them when a new version comes out.
+This folder makes those mistakes visible. It runs a flawed script in a sealed test lab, compares what the script says with what really happened, and then fixes one choice at a time until the story and the facts agree. The checks behind the claims are ordinary automated tests, so you can rerun them when a new version comes out.
 
 This is the code behind the third post in the series. The [repository's README](../../README.md) lists the others.
 
