@@ -39,6 +39,9 @@ def build_options(
     # The key reaches the bundled CLI subprocess through the SDK, never through
     # os.environ. With no key, the CLI falls back to its own `claude login`.
     env = {"ANTHROPIC_API_KEY": key.get_secret_value()} if key is not None else {}
+    # Auto memory is the notes Claude Code keeps about a folder. setting_sources=[] below
+    # doesn't cover it, so it needs its own switch.
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     return ClaudeAgentOptions(
         system_prompt=SYSTEM_PROMPT,
         model=settings.model,
@@ -65,6 +68,9 @@ def build_options(
         permission_mode="default",
         hooks={"PreToolUse": [make_secret_file_hook(project_dir)]},
         can_use_tool=make_can_use_tool(project_dir),
+        # Send every prompt exactly as written. By default the CLI expands "@path" in a
+        # prompt, so a question mentioning "@.env" would get past the permission gate.
+        verbatim_prompts=True,
         # Ignore the reader's own ~/.claude settings, hooks, CLAUDE.md and MCP servers,
         # so everyone who runs this gets the same agent.
         setting_sources=[],
@@ -87,6 +93,7 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
         "cwd": str(options.cwd),
         "tools": options.tools,
         "allowed_tools": options.allowed_tools,
+        "verbatim_prompts": options.verbatim_prompts,
         "permission_mode": options.permission_mode,
         "hooks": {
             event: [matcher.matcher for matcher in matchers]
@@ -98,5 +105,6 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
         },
         "setting_sources": options.setting_sources,
         "strict_mcp_config": options.strict_mcp_config,
+        "auto_memory": options.env.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") != "1",
         "api_key": "set" if options.env.get("ANTHROPIC_API_KEY") else "not set (uses claude login)",
     }
