@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     fix_max_turns: int = Field(
         default=30, ge=1, description="Hard cap on agent loop turns for `dep-doctor fix`."
     )
+    fix_max_retries: int = Field(
+        default=3, ge=0, description="How often failing tests send the fixing agent back to work."
+    )
     fix_check_timeout_seconds: float = Field(
         default=300, gt=0, description="Time limit for one check during `dep-doctor fix`."
     )

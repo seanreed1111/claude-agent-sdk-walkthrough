@@ -68,3 +68,8 @@ async def test_an_unreadable_pyproject_is_a_clear_error(tmp_path: Path, content:
     (tmp_path / "pyproject.toml").write_bytes(content)
     with pytest.raises(SystemExit, match=r"can't read pyproject\.toml"):
         await fix_command(str(tmp_path), "--report", str(REPORT))
+
+
+async def test_fixing_needs_explicit_trust_in_the_projects_code() -> None:
+    with pytest.raises(SystemExit, match="--trust-project-code"):
+        await fix_command(str(PROJECT), "--report", str(REPORT))

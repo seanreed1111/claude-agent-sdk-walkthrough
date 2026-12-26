@@ -66,7 +66,8 @@ class FixHarness:
     ) -> FixRun:
         seen: list[ClaudeAgentOptions] = []
         report = EXAMPLES / "order-emails-report.json"
-        args = _parser().parse_args(["fix", str(self.project), "--report", str(report)])
+        argv = ["fix", str(self.project), "--report", str(report), "--trust-project-code"]
+        args = _parser().parse_args(argv)
         out = io.StringIO()
         with ScriptedApi(turns) as api:
 

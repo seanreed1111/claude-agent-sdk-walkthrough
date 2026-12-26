@@ -12,6 +12,7 @@ from claude_agent_sdk import ClaudeAgentOptions
 
 from dep_doctor.agent import AuditFailed
 from dep_doctor.chat import ChatClient, chat
+from dep_doctor.gate import Gate
 from dep_doctor.pins import read_pins
 from dep_doctor.plan import UpgradePlan
 from dep_doctor.prompts import fix_prompt
@@ -43,11 +44,18 @@ async def fix(
     options: ClaudeAgentOptions,
     project_dir: Path,
     plan: UpgradePlan,
+    gate: Gate,
     out: TextIO,
 ) -> FixResult:
     """Let the agent edit the pins, then report the difference."""
     target = project_dir / "pyproject.toml"
     original = target.read_text(encoding="utf-8")
+    print("\nRunning the project's tests before changing anything", file=out)
+    baseline = await gate.check()
+    if not baseline.ok:
+        # The gate could never open, and no failure could be blamed on an upgrade.
+        print(baseline.output, file=out)
+        return FixResult(False, "Nothing changed: the tests must pass before an upgrade.", [])
     prompt = fix_prompt(plan.model_dump_json(include={"upgrades"}, indent=2))
     try:
         async with connect(options) as client:
@@ -56,4 +64,9 @@ async def fix(
         changes = pin_changes(original, target.read_text(encoding="utf-8"))
         return FixResult(False, f"The run failed ({exc.subtype}). Changes left behind:", changes)
     changes = pin_changes(original, target.read_text(encoding="utf-8"))
-    return FixResult(True, "Pins changed, not tested:" if changes else "No pins changed.", changes)
+    if not changes:
+        return FixResult(True, "No pins changed.", changes)
+    passed = (await gate.check()).ok
+    return FixResult(
+        passed, f"Pins changed, and the tests {'pass' if passed else 'fail'}:", changes
+    )

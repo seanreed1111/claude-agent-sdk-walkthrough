@@ -6,6 +6,7 @@ write, but only what ``fix_policy`` allows, and it has no way to reach the netwo
 
 Post 2, step 1: the Edit tool behind a policy.
 Post 2, step 2: a PostToolUse hook that checks the pins still resolve.
+Post 2, step 3: a Stop hook that sends the agent back while the tests fail.
 """
 
 from __future__ import annotations
@@ -17,8 +18,9 @@ from claude_agent_sdk import ClaudeAgentOptions
 
 from dep_doctor.checks import CheckLog, ProjectChecks
 from dep_doctor.config import Settings
-from dep_doctor.fix_hooks import make_resolve_hook
+from dep_doctor.fix_hooks import make_resolve_hook, make_test_hook
 from dep_doctor.fix_policy import FIX_TOOLS, fix_policy
+from dep_doctor.gate import Gate
 from dep_doctor.keys import ApiKeyProvider
 from dep_doctor.permissions import make_policy_callback, make_policy_hook
 from dep_doctor.plan import UpgradePlan
@@ -32,12 +34,14 @@ def build_fix_options(
     key_provider: ApiKeyProvider,
     plan: UpgradePlan,
     checks: ProjectChecks,
+    log: CheckLog,
+    gate: Gate,
 ) -> ClaudeAgentOptions:
     """Options for one fix run."""
     key = key_provider.api_key()
     env = {"ANTHROPIC_API_KEY": key.get_secret_value()} if key is not None else {}
     policy = partial(fix_policy, project_dir, plan)
-    log = CheckLog()
+    check_timeout = settings.fix_check_timeout_seconds
     return ClaudeAgentOptions(
         system_prompt=FIX_SYSTEM_PROMPT,
         model=settings.model,
@@ -54,10 +58,11 @@ def build_fix_options(
         hooks={
             # The same policy, first in line for every tool call.
             "PreToolUse": [make_policy_hook(policy)],
-            "PostToolUse": [
-                make_resolve_hook(project_dir, checks, log, settings.fix_check_timeout_seconds)
-            ],
+            "PostToolUse": [make_resolve_hook(project_dir, checks, log, check_timeout)],
+            "Stop": [make_test_hook(gate, settings.fix_max_retries, check_timeout)],
         },
+        # No output_format either, unlike the audit: once a structured answer matches its
+        # schema the run can end even though the Stop hook said no.
         setting_sources=[],
         strict_mcp_config=True,
         env=env,

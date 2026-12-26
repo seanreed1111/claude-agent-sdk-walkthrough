@@ -114,15 +114,27 @@ class FakeVulnDB:
 class FakeChecks:
     """ProjectChecks that judge ``pyproject.toml`` with plain functions, running nothing."""
 
-    def __init__(self, resolves: Callable[[str], bool] = lambda text: True) -> None:
+    def __init__(
+        self,
+        resolves: Callable[[str], bool] = lambda text: True,
+        passes: Callable[[str], bool] = lambda text: True,
+    ) -> None:
         self._resolves = resolves
+        self._passes = passes
         self.resolved: list[str] = []
+        self.tested: list[str] = []
 
     async def resolve(self, project_dir: Path) -> CheckResult:
         text = (project_dir / "pyproject.toml").read_text()
         self.resolved.append(text)
         ok = self._resolves(text)
         return CheckResult(ok, "" if ok else "RESOLVER OUTPUT: no version of urllib3==2.7.9")
+
+    async def run_tests(self, project_dir: Path) -> CheckResult:
+        text = (project_dir / "pyproject.toml").read_text()
+        self.tested.append(text)
+        ok = self._passes(text)
+        return CheckResult(ok, "3 passed" if ok else "TEST OUTPUT: cannot import contextfilter")
 
 
 SAMPLE_REPORT: dict[str, Any] = {

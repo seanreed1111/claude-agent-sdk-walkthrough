@@ -1,4 +1,4 @@
-"""Checks the program runs on a project: do its pins resolve?
+"""Checks the program runs on a project: do its pins resolve, and do its tests pass?
 
 They run in a subprocess the agent can't reach. It has no shell, so it can't start one
 of these commands, change its arguments or see its environment.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -19,7 +20,10 @@ from typing import IO, Protocol
 
 import anyio
 
+from dep_doctor.permissions import SECRET_PATTERNS
+
 MAX_OUTPUT = 20_000
+NOT_COPIED = (*SECRET_PATTERNS, ".git", ".venv", "__pycache__", ".*_cache")
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,10 @@ class ProjectChecks(Protocol):
 
     async def resolve(self, project_dir: Path) -> CheckResult:
         """Can the pins be installed together? Runs none of the project's code."""
+        ...
+
+    async def run_tests(self, project_dir: Path) -> CheckResult:
+        """Do the project's tests pass? Runs its code, and its dependencies' code."""
         ...
 
 
@@ -112,3 +120,16 @@ class UvChecks:
         argv = [str(self.uv), "pip", "compile", "--quiet", "--no-build", "--no-header"]
         argv += ["--python", sys.executable, "pyproject.toml"]
         return await self.commands.run(argv, project_dir, self.env())
+
+    async def run_tests(self, project_dir: Path) -> CheckResult:
+        """Run pytest on a throwaway copy, so ordinary tests leave the project alone."""
+        self.scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="tests-", dir=self.scratch) as folder:
+            copy = Path(folder) / project_dir.name
+            ignore = shutil.ignore_patterns(*NOT_COPIED)
+            await anyio.to_thread.run_sync(
+                lambda: shutil.copytree(project_dir, copy, ignore=ignore, symlinks=True)
+            )
+            argv = [str(self.uv), "run", "--quiet", "--python", sys.executable]
+            argv += ["python", "-m", "pytest", "-q", "--tb=short"]
+            return await self.commands.run(argv, copy, self.env())

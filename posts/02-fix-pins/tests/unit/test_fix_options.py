@@ -10,7 +10,9 @@ from claude_agent_sdk import (
     ToolPermissionContext,
 )
 
+from dep_doctor.checks import CheckLog
 from dep_doctor.fix_options import build_fix_options
+from dep_doctor.gate import Gate
 from dep_doctor.keys import StaticKeyProvider
 from dep_doctor.plan import UpgradePlan
 from tests.fakes import FAKE_KEY, FakeChecks, make_settings
@@ -20,12 +22,15 @@ EMPTY_PLAN = UpgradePlan(upgrades=[], skipped=[])
 
 
 def options() -> ClaudeAgentOptions:
+    checks, log = FakeChecks(), CheckLog()
     return build_fix_options(
         make_settings(fix_max_turns=7, fix_check_timeout_seconds=60),
         PROJECT,
         StaticKeyProvider(FAKE_KEY),
         EMPTY_PLAN,
-        FakeChecks(),
+        checks,
+        log,
+        Gate(PROJECT, checks, log),
     )
 
 
@@ -60,10 +65,16 @@ async def test_the_callback_applies_the_policy_too() -> None:
     assert isinstance(denied, PermissionResultDeny)
 
 
-def test_the_resolve_hook_outlives_the_check_it_runs() -> None:
-    [matcher] = (options().hooks or {})["PostToolUse"]
-    assert matcher.matcher == "Edit" and matcher.on_failure == "block"
-    assert matcher.timeout is not None and matcher.timeout > 60
+def test_the_hooks_outlive_the_checks_they_run() -> None:
+    hooks = options().hooks or {}
+    [after_edit], [at_stop] = hooks["PostToolUse"], hooks["Stop"]
+    assert after_edit.matcher == "Edit" and after_edit.on_failure == "block"
+    assert after_edit.timeout is not None and after_edit.timeout > 60
+    assert at_stop.timeout is not None and at_stop.timeout > 60
+
+
+def test_no_structured_output_so_the_stop_hook_counts() -> None:
+    assert options().output_format is None
 
 
 def test_the_only_mcp_tool_reads_check_output() -> None:

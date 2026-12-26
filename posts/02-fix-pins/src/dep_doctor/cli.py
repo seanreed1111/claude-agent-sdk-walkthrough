@@ -19,10 +19,11 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
 from dep_doctor.agent import AuditFailed, audit
 from dep_doctor.chat import chat
-from dep_doctor.checks import ProjectChecks, SubprocessRunner, UvChecks
+from dep_doctor.checks import CheckLog, ProjectChecks, SubprocessRunner, UvChecks
 from dep_doctor.config import Settings
 from dep_doctor.fix_options import build_fix_options
 from dep_doctor.fixer import Connect, FixResult, fix
+from dep_doctor.gate import Gate
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
 from dep_doctor.models import AuditReport
 from dep_doctor.options import build_options, describe_options
@@ -66,6 +67,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     fix_cmd.add_argument(
         "--dry-run", action="store_true", help="print the upgrade plan without calling Claude"
+    )
+    fix_cmd.add_argument(
+        "--trust-project-code",
+        action="store_true",
+        help="required to fix: the project's tests run on this machine, as you",
     )
     return parser
 
@@ -160,8 +166,16 @@ async def run_fix(
     print_plan(plan, out)
     if args.dry_run or not plan.upgrades:
         return 0
-    options = build_fix_options(settings, project_dir, key_provider, plan, checks)
-    result = await fix(connect, options, project_dir, plan, out)
+    if not args.trust_project_code:
+        raise SystemExit(
+            "dep-doctor: fix runs the project's tests, so its code and its dependencies' "
+            "code run on this machine with your permissions. If you trust them, or this is "
+            "a throwaway container, add --trust-project-code."
+        )
+    log = CheckLog()
+    gate = Gate(project_dir, checks, log)
+    options = build_fix_options(settings, project_dir, key_provider, plan, checks, log, gate)
+    result = await fix(connect, options, project_dir, plan, gate, out)
     print_fix_result(result, out)
     return 0 if result.is_ok else 1
 

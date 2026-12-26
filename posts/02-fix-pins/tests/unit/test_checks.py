@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -37,6 +38,32 @@ async def test_resolve_builds_nothing_and_gets_a_clean_environment(tmp_path: Pat
         "UV_INDEX_URL",
     }
     assert env["HOME"].startswith(str(tmp_path))
+
+
+async def test_tests_run_on_a_copy_without_secrets(tmp_path: Path) -> None:
+    project = tmp_path / "shop"
+    (project / ".git").mkdir(parents=True)
+    for name in ("pyproject.toml", "app.py", ".env", ".env.local", ".git/config"):
+        (project / name).write_text("x")
+    (tmp_path / "outside.txt").write_text("x")
+    (project / "link").symlink_to(tmp_path / "outside.txt")
+    copied: list[str] = []
+
+    class LookingRunner(RecordingRunner):
+        async def run(self, argv: Sequence[str], cwd: Path, env: Mapping[str, str]) -> CheckResult:
+            copied.extend(_listing(cwd))
+            return await super().run(argv, cwd, env)
+
+    runner = LookingRunner()
+    await UvChecks(Path("/opt/uv/uv"), tmp_path / "scratch", runner).run_tests(project)
+    [(argv, cwd, _)] = runner.calls
+    assert argv[-5:] == ["python", "-m", "pytest", "-q", "--tb=short"]
+    assert cwd != project and not cwd.exists()  # a copy, and already gone
+    assert copied == ["app.py", "link (symlink)", "pyproject.toml"]
+
+
+def _listing(folder: Path) -> list[str]:
+    return sorted(f"{e.name}{' (symlink)' if e.is_symlink() else ''}" for e in os.scandir(folder))
 
 
 def python(code: str) -> list[str]:
