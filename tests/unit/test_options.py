@@ -32,12 +32,12 @@ def test_limits_come_from_settings() -> None:
 
 def test_key_reaches_cli_env_from_provider() -> None:
     options = build_options(make_settings(), StaticKeyProvider(FAKE_KEY))
-    assert options.env == {"ANTHROPIC_API_KEY": FAKE_KEY.get_secret_value()}
+    assert options.env["ANTHROPIC_API_KEY"] == FAKE_KEY.get_secret_value()
 
 
-def test_no_key_leaves_env_empty() -> None:
+def test_no_key_leaves_the_cli_to_its_own_login() -> None:
     options = build_options(make_settings(), SettingsKeyProvider(make_settings()))
-    assert options.env == {}
+    assert "ANTHROPIC_API_KEY" not in options.env
 
 
 def test_describe_never_prints_the_key() -> None:

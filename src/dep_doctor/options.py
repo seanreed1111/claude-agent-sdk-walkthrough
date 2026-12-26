@@ -20,6 +20,9 @@ def build_options(settings: Settings, key_provider: ApiKeyProvider) -> ClaudeAge
     # The key reaches the bundled CLI subprocess through the SDK, never through
     # os.environ. With no key, the CLI falls back to its own `claude login`.
     env = {"ANTHROPIC_API_KEY": key.get_secret_value()} if key is not None else {}
+    # Auto memory is the notes Claude Code keeps about a folder. setting_sources=[] below
+    # doesn't cover it, so it needs its own switch.
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     return ClaudeAgentOptions(
         system_prompt=SYSTEM_PROMPT,
         model=settings.model,
@@ -50,5 +53,6 @@ def describe_options(options: ClaudeAgentOptions) -> dict[str, Any]:
         "verbatim_prompts": options.verbatim_prompts,
         "setting_sources": options.setting_sources,
         "strict_mcp_config": options.strict_mcp_config,
+        "auto_memory": options.env.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") != "1",
         "api_key": "set" if options.env.get("ANTHROPIC_API_KEY") else "not set (uses claude login)",
     }

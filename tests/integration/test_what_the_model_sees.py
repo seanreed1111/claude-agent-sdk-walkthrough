@@ -6,9 +6,9 @@ import dataclasses
 import io
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions
 
 from dep_doctor.agent import audit_once
 from dep_doctor.keys import StaticKeyProvider
@@ -31,16 +31,17 @@ dependencies = ["requests==2.31.0"]
 @pytest.fixture
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The folder dep-doctor is started from, with its own .env, as in the README's setup."""
-    folder = tmp_path / "walkthrough"
+    folder = tmp_path.resolve() / "walkthrough"
     folder.mkdir()
     (folder / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-api03-FAKEFAKEFAKE-from-dotenv\n")
     monkeypatch.chdir(folder)
     return folder
 
 
-async def request_text(prompt: str, config_dir: Path, **overrides: object) -> str:
+async def request_text(prompt: str, config_dir: Path, **overrides: Any) -> str:
     """Run one audit with our real options; return everything the model was sent."""
-    options: ClaudeAgentOptions = build_options(make_settings(), StaticKeyProvider(FAKE_KEY))
+    options = build_options(make_settings(), StaticKeyProvider(FAKE_KEY))
+    options = dataclasses.replace(options, **overrides)
     with ScriptedApi([[say("done")]]) as api:
         env = {
             **options.env,
@@ -48,7 +49,7 @@ async def request_text(prompt: str, config_dir: Path, **overrides: object) -> st
             "CLAUDE_CONFIG_DIR": str(config_dir),
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         }
-        options = dataclasses.replace(options, env=env, **overrides)  # type: ignore[arg-type]
+        options = dataclasses.replace(options, env=env)
         await audit_once(SdkRunner(), options, prompt, io.StringIO())
     return json.dumps(api.requests)
 
@@ -72,3 +73,24 @@ async def test_without_verbatim_prompts_the_file_is_sent(folder: Path, tmp_path:
     prompt = audit_prompt(PYPROJECT.format(mention="@.env"))
     sent = await request_text(prompt, tmp_path / "config", verbatim_prompts=False)
     assert "from-dotenv" in sent
+
+
+async def test_the_users_own_claude_config_stays_out(folder: Path, tmp_path: Path) -> None:
+    config = tmp_path / "config"
+    slug = "".join(c if c.isalnum() else "-" for c in str(folder))
+    memory = config / "projects" / slug / "memory" / "MEMORY.md"
+    memory.parent.mkdir(parents=True)
+    memory.write_text("note-from-auto-memory")
+    (config / "CLAUDE.md").write_text("note-from-user-claude-md")
+
+    sent = await request_text("Audit this.", config)
+    assert "note-from" not in sent
+
+    # setting_sources=[] alone keeps CLAUDE.md out, but not auto memory.
+    memory_on = {
+        "ANTHROPIC_API_KEY": FAKE_KEY.get_secret_value(),
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0",
+    }
+    sent = await request_text("Audit this.", config, env=memory_on)
+    assert "note-from-user-claude-md" not in sent
+    assert "note-from-auto-memory" in sent
