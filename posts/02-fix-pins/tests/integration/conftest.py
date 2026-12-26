@@ -13,9 +13,9 @@ from typing import Any
 import pytest
 from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKClient
 
-from dep_doctor.chat import ChatClient
 from dep_doctor.checks import ProjectChecks
 from dep_doctor.cli import _parser, run_fix
+from dep_doctor.fixer import FixClient
 from dep_doctor.keys import StaticKeyProvider
 from tests.fakes import FAKE_KEY, FakeChecks, FakeIndex, make_settings
 from tests.scripted_api import Block, ScriptedApi, call
@@ -71,7 +71,7 @@ class FixHarness:
         out = io.StringIO()
         with ScriptedApi(turns) as api:
 
-            def connect(options: ClaudeAgentOptions) -> AbstractAsyncContextManager[ChatClient]:
+            def connect(options: ClaudeAgentOptions) -> AbstractAsyncContextManager[FixClient]:
                 env = {
                     **options.env,
                     "ANTHROPIC_BASE_URL": api.url,

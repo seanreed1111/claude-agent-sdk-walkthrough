@@ -6,6 +6,7 @@ import argparse
 import dataclasses
 import json
 import shutil
+import signal
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -76,6 +77,13 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _editable_pyproject(project_dir: Path) -> Path:
+    target = project_dir / "pyproject.toml"
+    if target.is_symlink():
+        raise SystemExit("dep-doctor: pyproject.toml is a symlink; a rewind would skip it")
+    return target
+
+
 def _project_dir(path: Path) -> Path:
     project_dir = path.resolve()
     if not (project_dir / "pyproject.toml").is_file():
@@ -139,6 +147,16 @@ def _load_report(path: Path) -> AuditReport:
         raise SystemExit(f"dep-doctor: can't use the report {path}: {exc}") from exc
 
 
+def _treat_like_ctrl_c(*signals: signal.Signals) -> None:
+    """Make `kill` and a closed terminal cancel the run, so that it rolls back.
+
+    By default they end Python on the spot. asyncio's own Ctrl-C handler cancels the main
+    task instead, so this reuses it. Call it from inside the event loop.
+    """
+    for number in signals:
+        signal.signal(number, signal.getsignal(signal.SIGINT))
+
+
 def _uv_checks(settings: Settings, scratch: Path) -> UvChecks:
     uv = shutil.which("uv")
     if uv is None:
@@ -159,7 +177,7 @@ async def run_fix(
     project_dir = _project_dir(args.path)
     report = _load_report(args.report)
     try:
-        pyproject = (project_dir / "pyproject.toml").read_text(encoding="utf-8")
+        pyproject = _editable_pyproject(project_dir).read_text(encoding="utf-8")
         plan = await make_plan(report, pyproject, index)
     except (PinsUnreadable, UnicodeDecodeError) as exc:
         raise SystemExit(f"dep-doctor: can't read pyproject.toml: {exc}") from exc
@@ -177,6 +195,8 @@ async def run_fix(
     options = build_fix_options(settings, project_dir, key_provider, plan, checks, log, gate)
     result = await fix(connect, options, project_dir, plan, gate, out)
     print_fix_result(result, out)
+    if result.changes and (project_dir / "uv.lock").exists():
+        print("\nuv.lock is now behind pyproject.toml: run `uv lock`.", file=out)
     return 0 if result.is_ok else 1
 
 
@@ -194,6 +214,10 @@ def print_fix_result(result: FixResult, out: TextIO) -> None:
     print(f"\n{result.headline}", file=out)
     for name, old, new in result.changes:
         print(f"  {name:<14} {old} -> {new}", file=out)
+    if result.behind:
+        print("\nStill behind the latest release:", file=out)
+        for line in result.behind:
+            print(f"  {line}", file=out)
 
 
 async def _main(args: argparse.Namespace, settings: Settings) -> int:
@@ -204,6 +228,7 @@ async def _main(args: argparse.Namespace, settings: Settings) -> int:
         if args.command == "audit":
             return await run_audit(args, settings, key_provider, index, SdkRunner(), sys.stdout)
         if args.command == "fix":
+            _treat_like_ctrl_c(signal.SIGTERM, signal.SIGHUP)
             with tempfile.TemporaryDirectory(prefix="dep-doctor-") as scratch:
                 checks = _uv_checks(settings, Path(scratch))
                 return await run_fix(

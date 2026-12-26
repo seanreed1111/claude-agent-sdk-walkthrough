@@ -5,6 +5,7 @@ import io
 from claude_agent_sdk import (
     AssistantMessage,
     SystemMessage,
+    TextBlock,
     ToolResultBlock,
     ToolUseBlock,
     UserMessage,
@@ -75,3 +76,15 @@ def test_structured_output_call_is_labelled_not_dumped() -> None:
         model="claude-sonnet-5-5",
     )
     assert rendered(call) == "[tool call] StructuredOutput (final report)\n"
+
+
+def test_an_edit_shows_what_it_replaces() -> None:
+    edit = {"file_path": "/p/pyproject.toml", "old_string": "a==1", "new_string": "a==2"}
+    call = AssistantMessage(content=[ToolUseBlock(id="t1", name="Edit", input=edit)], model="m")
+    assert rendered(call) == "[tool call] Edit a==1 -> a==2\n"
+
+
+def test_a_stop_hooks_feedback_is_shown_but_our_own_prompt_is_not() -> None:
+    feedback = UserMessage(content=[TextBlock(text="Stop hook feedback:\nnot yet")])
+    assert rendered(feedback) == "[sent back] Stop hook feedback:\nnot yet\n"
+    assert rendered(UserMessage(content="Apply this plan", uuid="u-1")) == ""

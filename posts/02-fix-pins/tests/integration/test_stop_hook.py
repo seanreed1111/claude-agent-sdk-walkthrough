@@ -32,7 +32,8 @@ async def test_failing_tests_send_the_agent_back_until_they_pass(harness: FixHar
         checks,
     )
     assert run.code == 0
-    assert "Pins changed, and the tests pass:" in run.output
+    assert "jinja2 3.0.3 (latest is 3.1.6)" in run.output
+    assert "Fixed, and the tests pass:" in run.output
     assert "urllib3==2.8.1" in run.pyproject and "jinja2==3.0.3" in run.pyproject
     assert len(checks.tested) == 3  # before, after the first try, after the second
     sent_back = str(run.api.requests[3]["messages"][-1])

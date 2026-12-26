@@ -72,4 +72,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["live: calls the real Claude API (costs money); opt in with DEP_DOCTOR_TESTS_USE_LIVE_API=true"]
+markers = [
+    "live: calls the real Claude API (costs money); opt in with DEP_DOCTOR_TESTS_USE_LIVE_API=true",
+    "network: installs packages from PyPI (free, no key); opt in with DEP_DOCTOR_TESTS_USE_NETWORK=true",
+]

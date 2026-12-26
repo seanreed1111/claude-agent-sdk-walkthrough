@@ -73,3 +73,9 @@ async def test_an_unreadable_pyproject_is_a_clear_error(tmp_path: Path, content:
 async def test_fixing_needs_explicit_trust_in_the_projects_code() -> None:
     with pytest.raises(SystemExit, match="--trust-project-code"):
         await fix_command(str(PROJECT), "--report", str(REPORT))
+
+
+async def test_a_symlinked_pyproject_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").symlink_to(PROJECT / "pyproject.toml")
+    with pytest.raises(SystemExit, match="symlink"):
+        await fix_command(str(tmp_path), "--report", str(REPORT))

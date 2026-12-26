@@ -7,6 +7,7 @@ write, but only what ``fix_policy`` allows, and it has no way to reach the netwo
 Post 2, step 1: the Edit tool behind a policy.
 Post 2, step 2: a PostToolUse hook that checks the pins still resolve.
 Post 2, step 3: a Stop hook that sends the agent back while the tests fail.
+Post 2, step 4: file checkpoints, so ``fixer.py`` can undo a run that doesn't pass.
 """
 
 from __future__ import annotations
@@ -61,6 +62,10 @@ def build_fix_options(
             "PostToolUse": [make_resolve_hook(project_dir, checks, log, check_timeout)],
             "Stop": [make_test_hook(gate, settings.fix_max_retries, check_timeout)],
         },
+        # Back up each file before the agent's first edit to it, and play our prompt back
+        # in the message stream with its id: that id names the state to rewind to.
+        enable_file_checkpointing=True,
+        extra_args={"replay-user-messages": None},
         # No output_format either, unlike the audit: once a structured answer matches its
         # schema the run can end even though the Stop hook said no.
         setting_sources=[],

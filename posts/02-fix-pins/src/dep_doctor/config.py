@@ -59,3 +59,6 @@ class Settings(BaseSettings):
     tests_use_live_api: bool = Field(
         default=False, description="Run tests marked `live` against the real API."
     )
+    tests_use_network: bool = Field(
+        default=False, description="Run tests marked `network` against PyPI. Free, needs no key."
+    )

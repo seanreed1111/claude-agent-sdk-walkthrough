@@ -33,6 +33,16 @@ def _label(block: ToolUseBlock) -> str:
     return _LABELS.get(block.name, block.name)
 
 
+def _detail(block: ToolUseBlock) -> str:
+    if block.name == "StructuredOutput":
+        return ""
+    if block.name == "Edit":
+        return (
+            f" {_short(block.input.get('old_string'))} -> {_short(block.input.get('new_string'))}"
+        )
+    return f" {_short(block.input)}"
+
+
 def render_message(message: Message, out: TextIO) -> None:
     """Write a human-readable line (or block) for one message from the agent loop."""
     match message:
@@ -55,13 +65,14 @@ def render_message(message: Message, out: TextIO) -> None:
                 if isinstance(block, TextBlock):
                     print(block.text, file=out)
                 elif isinstance(block, ToolUseBlock):
-                    detail = "" if block.name == "StructuredOutput" else f" {_short(block.input)}"
-                    print(f"[tool call] {_label(block)}{detail}", file=out)
+                    print(f"[tool call] {_label(block)}{_detail(block)}", file=out)
         case UserMessage(content=list() as blocks):
             for block in blocks:
                 if isinstance(block, ToolResultBlock):
                     status = "error" if block.is_error else "ok"
                     print(f"[tool result] {status} {_short(block.content)}", file=out)
+                elif isinstance(block, TextBlock):  # what a Stop hook told the agent
+                    print(f"[sent back] {_short(block.text, 200)}", file=out)
         case ResultMessage() as result:
             cost = f"${result.total_cost_usd:.4f}" if result.total_cost_usd is not None else "n/a"
             print(
