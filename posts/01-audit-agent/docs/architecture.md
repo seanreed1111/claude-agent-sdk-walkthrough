@@ -1,6 +1,6 @@
 # dep-doctor architecture
 
-How the finished agent (part 5, `main`) is put together: what runs where, how a tool call is approved, and where each Claude Agent SDK feature lives in the code. Code references use `path::line`.
+How the finished agent (part 5, this folder) is put together: what runs where, how a tool call is approved, and where each Claude Agent SDK feature lives in the code. Code references use `path::line`.
 
 ## Contents
 

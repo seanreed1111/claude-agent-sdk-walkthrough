@@ -27,5 +27,5 @@ htmlcov/
 .beads/proxieddb/
 *.gate.lock*
 
-# The sample project's decoy .env is a test fixture (its value contains FAKEFAKEFAKE).
-!examples/sample-project/.env
+# The example projects ship decoy .env files as test fixtures (their values contain FAKEFAKEFAKE).
+!posts/*/examples/*/.env

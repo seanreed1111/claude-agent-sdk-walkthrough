@@ -1,143 +1,78 @@
 # claude-agent-sdk-walkthrough
 
-A small AI agent that checks a Python project's dependencies for outdated versions and known security problems, built step by step with the Claude Agent SDK for Python as a teaching example for developers.
+Runnable code for a series of blog posts that build one AI agent, step by step, for developers learning the Claude Agent SDK for Python.
 
 ## Why this exists
 
-Most Python projects pin their dependencies and then forget them. Old pins pile up, and some of those old versions have published security advisories. Checking them by hand is slow, so it rarely happens.
+Most Python projects pin their dependencies and then forget them. Old versions pile up, some of them have published security problems, and checking them by hand is slow, so it rarely happens.
 
-This repo builds an agent, `dep-doctor`, that reads a project's `pyproject.toml` and reports what is out of date and what is risky. It is also a walkthrough of the Claude Agent SDK: the same agent grows over five parts, and each part lives on its own branch so you can read or run any stage. Every part is tested without an API key.
+This repository builds an agent, `dep-doctor`, that takes on that chore. Each blog post gives it one new ability and explains the part of the Claude Agent SDK behind it. Every post's code is here as a complete, tested program that you can run on its own.
 
 ## Tech stack at a glance
 
 | Technology | Version | Why |
 |---|---|---|
-| Python | 3.12+ | Modern typing (`Protocol`, `match`), tested on 3.12, 3.13 and 3.14 |
-| [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent loop; bundles the Claude Code CLI 2.1.353, so no Node install |
-| anyio | 4.16.0 | The async runtime the SDK uses |
-| [mcp](https://pypi.org/project/mcp/) | 2.4.0 | The official MCP Python SDK, used to write the standalone OSV server |
-| httpx2 | 2.18.1 | Async HTTP for the PyPI lookups, with a mock transport for offline tests |
-| pydantic | 2.14.4 | Typed, validated data |
-| pydantic-settings | 2.16.4 | All configuration in one typed object, read once at startup |
+| Python | 3.12+ | Every post is tested on 3.12, 3.13 and 3.14 |
+| [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | pinned per post | Runs the agent loop; bundles the Claude Code CLI, so no Node install |
 | uv | 0.14.0 | Installs, locks and runs everything |
-| pytest | 9.2.0 | Offline tests, plus opt-in live tests |
-| ruff / mypy | 0.17.8 / 2.5.0 | Lint, format and strict type checks |
+| pytest | pinned per post | Offline tests that need no API key, plus opt-in live tests |
+| ruff / mypy | pinned per post | Lint, format and strict type checks |
 | zizmor / gitleaks | 1.33.1 / 8.30.1 | CI checks for workflow security and committed secrets |
 
-Exact pins are in [`pyproject.toml`](pyproject.toml) and [`uv.lock`](uv.lock).
+Each post's folder has its own `pyproject.toml` with exact versions and its own `uv.lock`, so a new release used in one post never changes another.
 
-## The five parts
+## The posts
 
-Each branch holds the finished code for that part. `main` holds the final state.
+| Post | Folder | What the agent learns |
+|---|---|---|
+| 1. [Build a real agent with the Claude Agent SDK for Python, step by step](https://seanreed1111.github.io/blog/claude-agent-sdk-walkthrough/) | [`posts/01-audit-agent`](posts/01-audit-agent) | To read a project's pins, look up new versions and known security problems, and return a checked report |
 
-| Part | Branch | What it adds | Status |
-|---|---|---|---|
-| 1 | [`part-1-first-agent`](../../tree/part-1-first-agent) | `query()` vs `ClaudeSDKClient`, the agent loop, streaming messages | Done |
-| 2 | [`part-2-tools-and-permissions`](../../tree/part-2-tools-and-permissions) | Built-in Read and Glob tools, permission modes, a `can_use_tool` callback and a hook that blocks `.env` reads | Done |
-| 3 | [`part-3-custom-tools`](../../tree/part-3-custom-tools) | A `pypi_latest_version` tool served as an in-process MCP server | Done |
-| 4 | [`part-4-external-mcp`](../../tree/part-4-external-mcp) | A separate OSV vulnerability MCP server over stdio or HTTP | Done |
-| 5 | [`part-5-validation`](../../tree/part-5-validation) | Pydantic tool inputs and a validated, structured final report | Done |
+Post 1 also has one branch per part (`part-1-first-agent` to `part-5-validation`), which the post links to. Its folder holds the same code as the last of them.
 
-## How it works (part 5, final)
+## How it works
 
-The agent's final answer is now data: an `AuditReport` that the SDK forces into a JSON schema and the CLI validates with Pydantic. Tool inputs are validated the same way, so a malformed package name never reaches PyPI or OSV. The full walkthrough of every piece is in [docs/architecture.md](docs/architecture.md).
+The folders don't share code. A post that builds on an earlier one starts as a copy of its folder, so what a post shows is exactly what its folder runs. The cost is that a bug fix may have to go into more than one folder.
 
 ```mermaid
 flowchart LR
-    U[dep-doctor audit PATH] --> O[build_options]
-    O --> Q["query()"]
-    Q --> C[bundled Claude Code CLI]
-    C <--> M[Claude model]
-    M -- Read / Glob --> G{hook, rules, can_use_tool}
-    G --> T[Read / Glob]
-    M -- "pypi_latest_version (PackageQuery)" --> D[in-process server 'deps']
-    D --> P[(pypi.org)]
-    M -- "query_vulnerabilities (validated args)" --> X[osv-mcp server]
-    X --> OSV[(api.osv.dev)]
-    M -- StructuredOutput --> C
-    C -- ResultMessage.structured_output --> V{AuditReport.model_validate}
-    V --> TBL[table and --json file]
+    B[blog post] --> F["posts/NN-name/"]
+    F --> P[pyproject.toml and uv.lock]
+    F --> S[src]
+    F --> T[tests]
+    F --> D[README and docs/architecture.md]
+    CI[CI] -- "lint, types, offline tests, Python 3.12 to 3.14" --> F
 ```
 
-- [`src/dep_doctor/models.py`](src/dep_doctor/models.py) holds `PackageQuery` (tool input) and `AuditReport` (final output).
-- [`src/dep_doctor/tools.py`](src/dep_doctor/tools.py) passes `PackageQuery.model_json_schema()` to `@tool`. Pass the schema dict, not the class: the SDK turns a Pydantic class into an empty schema.
-- [`src/osv_mcp/server.py`](src/osv_mcp/server.py) puts the same rules on its parameters with `Annotated[str, Field(...)]`.
-- [`src/dep_doctor/options.py`](src/dep_doctor/options.py) sets `output_format={"type": "json_schema", "schema": AuditReport.model_json_schema()}`; [`src/dep_doctor/agent.py`](src/dep_doctor/agent.py) validates `ResultMessage.structured_output`.
+## Setup and usage
 
-```bash
-uv run dep-doctor audit examples/sample-project --json report.json
-```
-
-To reach the OSV server over HTTP instead of stdio, start it in a second terminal first:
-
-```bash
-uv run osv-mcp --http            # serves http://127.0.0.1:8765/mcp
-DEP_DOCTOR_OSV_USES_HTTP=true uv run dep-doctor audit examples/sample-project
-```
-
-## Setup
-
-You need [uv](https://docs.astral.sh/uv/) 0.14.0 and a Claude API key (or a logged-in Claude Code account).
+You need [uv](https://docs.astral.sh/uv/) 0.14.0. The commands are for Linux, macOS or WSL on Windows.
 
 ```bash
 git clone https://github.com/seanreed1111/claude-agent-sdk-walkthrough
-cd claude-agent-sdk-walkthrough
+cd claude-agent-sdk-walkthrough/posts/01-audit-agent
 uv sync
+uv run dep-doctor audit examples/sample-project --print-options   # no API key needed
 ```
 
-Give it your key in one of three ways:
-
-1. An environment variable: `export ANTHROPIC_API_KEY=...`
-2. A `.env` file in the folder you run from (it is gitignored): `ANTHROPIC_API_KEY=...`
-3. Your own `ApiKeyProvider`, for a keyring or secret manager:
-
-```python
-from pydantic import SecretStr
-
-
-class KeyringProvider:
-    def api_key(self) -> SecretStr | None:
-        return SecretStr(my_keyring.get("anthropic"))
-```
-
-With no key at all, the bundled CLI falls back to its own `claude login`.
-
-All other settings use the `DEP_DOCTOR_` prefix, for example `DEP_DOCTOR_MODEL`, `DEP_DOCTOR_MAX_TURNS` and `DEP_DOCTOR_MAX_BUDGET_USD` (default `0.50`). See [`src/dep_doctor/config.py`](src/dep_doctor/config.py). The code never reads environment variables directly; a ruff rule and a test enforce that.
-
-## Usage
-
-```bash
-# Show the agent's options without calling Claude (no key needed)
-uv run dep-doctor audit examples/sample-project --print-options
-
-# One-shot audit with query()
-uv run dep-doctor audit examples/sample-project
-
-# Audit, then a follow-up question in the same session with ClaudeSDKClient
-uv run dep-doctor chat examples/sample-project --follow-up "Which upgrade should I do first?"
-```
-
-A run costs real money on your API key. Each run stops at `DEP_DOCTOR_MAX_BUDGET_USD`.
+Run every command from the post's folder. Its README has the full setup, including the three ways to give the agent your Claude API key.
 
 ## Testing
+
+From a post's folder:
 
 ```bash
 uv run ruff check && uv run ruff format --check
 uv run mypy
-uv run pytest            # offline: no key, no network
+uv run pytest            # offline: no key, no paid calls
 ```
 
-Live tests call the real API and are skipped unless you opt in:
+CI finds every folder under `posts/` and runs these on Python 3.12, 3.13 and 3.14, plus zizmor and gitleaks for the whole repository. Tests that call the real Claude API are opt-in and never run in CI.
 
-```bash
-DEP_DOCTOR_TESTS_USE_LIVE_API=true uv run pytest -m live
-```
+## Contributing notes
 
-CI runs lint, types and offline tests on Python 3.12, 3.13 and 3.14, plus zizmor and gitleaks. Live tests never run in CI. Fake secrets in tests contain `FAKEFAKEFAKE`, which the gitleaks config allows.
-
-## Working on the branches
-
-Fix a bug on the earliest part branch that has it, then run [`scripts/merge-forward.sh`](scripts/merge-forward.sh) to merge it forward through every later part and into `main`. Branches are merged, never rebased, so links to older commits keep working. Issues are tracked with [beads](https://github.com/gastownhall/beads) (`bd ready`).
+- Post 1's branches: fix a bug on the earliest part branch that has it, then run [`scripts/merge-forward.sh`](scripts/merge-forward.sh). It merges the fix through the later parts and prints the command that copies it into `posts/01-audit-agent`. Branches are merged, never rebased, so links to older commits keep working.
+- Issues are tracked with [beads](https://github.com/gastownhall/beads) (`bd ready`).
+- Fake secrets in tests contain `FAKEFAKEFAKE`, which the gitleaks config allows.
 
 ## License
 

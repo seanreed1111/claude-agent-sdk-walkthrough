@@ -58,20 +58,29 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 <!-- END BEADS INTEGRATION -->
 
 
+## Layout
+
+One self-contained project per blog post, under `posts/`. There is no project at the repository root and no shared uv workspace.
+
+- `posts/01-audit-agent`: the first post. Its five `part-*` branches are linked from the live post, so never rewrite or delete them.
+- Each folder has its own exact pins, `uv.lock`, README and `docs/architecture.md`. Folders never import from each other.
+
 ## Build & Test
 
-_Add your build and test commands here_
+Run from the post's folder, for example `cd posts/01-audit-agent`:
 
 ```bash
-# Example:
-# npm install
-# npm test
+uv sync --frozen
+uv run ruff check && uv run ruff format --check
+uv run mypy
+uv run pytest -m "not live"
 ```
 
-## Architecture Overview
+Tests marked `live` call the real Claude API and cost money. Never run them without being asked.
 
-_Add a brief overview of your project architecture_
+## Conventions
 
-## Conventions & Patterns
-
-_Add your project-specific conventions here_
+- Configuration goes through the post's one pydantic-settings `Settings` object. Never read or write environment variables directly.
+- Swappable parts sit behind a `typing.Protocol`.
+- Fake secrets contain `FAKEFAKEFAKE`.
+- `docs/architecture.md` cites code as `path::line`. Update the numbers when the code moves.
