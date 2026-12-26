@@ -41,6 +41,7 @@ def build_fix_options(
     """Options for one fix run."""
     key = key_provider.api_key()
     env = {"ANTHROPIC_API_KEY": key.get_secret_value()} if key is not None else {}
+    env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"  # setting_sources=[] doesn't cover it
     policy = partial(fix_policy, project_dir, plan)
     check_timeout = settings.fix_check_timeout_seconds
     return ClaudeAgentOptions(
@@ -66,7 +67,9 @@ def build_fix_options(
         # in the message stream with its id: that id names the state to rewind to.
         enable_file_checkpointing=True,
         extra_args={"replay-user-messages": None},
-        # No output_format either, unlike the audit: once a structured answer matches its
+        # Send the prompt as written: no "@path" in it is ever expanded into a file.
+        verbatim_prompts=True,
+        # No output_format, unlike the audit: once a structured answer matches its
         # schema the run can end even though the Stop hook said no.
         setting_sources=[],
         strict_mcp_config=True,

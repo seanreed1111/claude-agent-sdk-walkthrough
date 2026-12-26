@@ -26,21 +26,24 @@ class Gate:
         return len(self._results)
 
     async def check(self) -> CheckResult:
-        """The test result for the file as it is on disk now."""
-        digest = self._digest()
-        result = self._results.get(digest)
-        if result is None:
-            try:
-                result = await self._checks.run_tests(self._project_dir)
-            except Exception as exc:
-                # Not knowing counts as failing. This can't be left to the hook's
-                # on_failure option, because Stop hooks ignore it.
-                result = CheckResult(False, f"the tests could not be run: {exc}")
-            if self._digest() == digest:
-                self._results[digest] = result
-            else:  # someone saved the file meanwhile, so we don't know what was tested
-                result = CheckResult(False, "pyproject.toml changed while the tests ran")
+        """The test result for the file as it is on disk now. Never raises."""
+        try:
+            result = await self._check()
+        except Exception as exc:
+            # Not knowing counts as failing. This can't be left to the hook's
+            # on_failure option, because Stop hooks ignore it.
+            result = CheckResult(False, f"the tests could not be run: {exc}")
         self._log.output = result.output
+        return result
+
+    async def _check(self) -> CheckResult:
+        digest = self._digest()
+        if digest in self._results:
+            return self._results[digest]
+        result = await self._checks.run_tests(self._project_dir)
+        if self._digest() != digest:  # someone saved it meanwhile: what was tested?
+            return CheckResult(False, "pyproject.toml changed while the tests ran")
+        self._results[digest] = result
         return result
 
     def _digest(self) -> str:

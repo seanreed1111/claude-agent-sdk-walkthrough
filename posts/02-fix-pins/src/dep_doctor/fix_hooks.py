@@ -33,8 +33,9 @@ def make_resolve_hook(
         log.output = result.output
         if result.ok:
             return {}
-        # A hook's text reaches the model as an instruction-level message, so it holds
-        # our own words only. The raw output may quote strangers; it stays in the log.
+        # A hook's text reaches the model as guidance (a system message, with the default
+        # model), not as tool data. So it holds our own words only. The raw output may
+        # quote strangers; it stays in the log.
         return {
             "decision": "block",
             "reason": (

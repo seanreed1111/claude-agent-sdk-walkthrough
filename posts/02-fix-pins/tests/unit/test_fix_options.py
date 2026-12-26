@@ -52,6 +52,8 @@ def test_limits_and_isolation() -> None:
     built = options()
     assert (built.max_turns, built.max_budget_usd) == (7, 0.50)
     assert built.setting_sources == [] and built.strict_mcp_config is True
+    assert built.env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+    assert built.verbatim_prompts is True
 
 
 @pytest.mark.anyio

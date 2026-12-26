@@ -32,6 +32,11 @@ async def test_a_check_that_crashes_counts_as_failing(tmp_path: Path) -> None:
     assert result == CheckResult(False, "the tests could not be run: no uv")
 
 
+async def test_a_missing_file_counts_as_failing(tmp_path: Path) -> None:
+    gate = Gate(tmp_path, FakeChecks(), CheckLog())
+    assert not (await gate.check()).ok
+
+
 async def test_a_file_that_changes_during_the_run_is_not_approved(tmp_path: Path) -> None:
     file = tmp_path / "pyproject.toml"
 

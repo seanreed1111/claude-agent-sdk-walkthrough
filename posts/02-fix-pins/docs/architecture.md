@@ -69,11 +69,12 @@ flowchart TB
 | `tools` | `Read`, `Glob`, `Edit` | No Bash and no Write, so every change goes through `Edit` |
 | `allowed_tools` | not set | Listing a tool approves its calls before `can_use_tool` is asked |
 | `permission_mode` | `"default"` | Each edit needs a yes from the callback; `acceptEdits` would skip it |
-| `hooks` | `PreToolUse`, `PostToolUse`, `Stop` (`fix_options.py::59`) | Prevent, inform, hold |
+| `hooks` | `PreToolUse`, `PostToolUse`, `Stop` (`fix_options.py::60`) | Prevent, inform, hold |
 | `mcp_servers` | `checks`, in-process | Lets the agent read check output as data |
-| `enable_file_checkpointing`, `extra_args` | on, `replay-user-messages` (`fix_options.py::67`) | Backups, and the message id to rewind to |
+| `enable_file_checkpointing`, `extra_args` | on, `replay-user-messages` (`fix_options.py::68`) | Backups, and the message id to rewind to |
 | `output_format` | not set | A structured answer can end the run over the Stop hook's objection |
-| `max_turns`, `max_budget_usd` | from `Settings` | Hard limits |
+| `verbatim_prompts`, `env` | on, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (`fix_options.py::71`) | The prompt is sent as written, and notes Claude Code keeps on the user's machine stay out |
+| `max_turns`, `max_budget_usd` | from `Settings` | The run ends at the turn limit, or once its cost has passed the budget |
 
 ## 4. How one edit is approved
 
@@ -107,12 +108,12 @@ flowchart LR
 
 ## 6. What the agent is told, and in which role
 
-A hook's `reason` reaches the model as a `system` message. Test output can quote anything, including text written to steer an AI. So the hooks' reasons hold only fixed text (`src/dep_doctor/fix_hooks.py::22`), and the raw output waits in a `CheckLog` until the agent calls `mcp__checks__last_output` (`src/dep_doctor/tools.py::72`). There it arrives as an ordinary tool result.
+A hook's `reason` reaches the model as guidance and not as tool data. With the default model it's a `system` message; other models can get it as a system reminder inside a user message. Test output can quote anything, including text written to steer an AI. So the hooks' reasons hold only fixed text (`src/dep_doctor/fix_hooks.py::22`), and the raw output waits in a `CheckLog` until the agent calls `mcp__checks__last_output` (`src/dep_doctor/tools.py::72`). There it arrives as an ordinary tool result.
 
 ## 7. The test gate and the Stop hook
 
 - `Gate.check` (`src/dep_doctor/gate.py::28`) runs the tests for the current file and remembers the answer by the file's SHA-256, so the same file is never tested twice. A check that crashes counts as failing, and so does one during which the file changed.
-- `make_test_hook` (`fix_hooks.py::55`) asks the gate each time the agent wants to stop, and sends it back at most `DEP_DOCTOR_FIX_MAX_RETRIES` times. Claude Code has its own limit on Stop hooks, but the count starts over whenever the agent calls a tool.
+- `make_test_hook` (`fix_hooks.py::56`) asks the gate each time the agent wants to stop, and sends it back at most `DEP_DOCTOR_FIX_MAX_RETRIES` times. Claude Code has its own limit on Stop hooks, but the count starts over whenever the agent calls a tool.
 - The hook's timeout is longer than the check's. A Stop hook that times out lets the agent stop.
 
 ```mermaid

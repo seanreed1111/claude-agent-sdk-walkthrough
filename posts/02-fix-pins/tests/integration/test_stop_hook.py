@@ -5,7 +5,13 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-from claude_agent_sdk import ClaudeAgentOptions
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    HookContext,
+    HookInput,
+    HookJSONOutput,
+    HookMatcher,
+)
 
 from tests.fakes import FakeChecks
 from tests.integration.conftest import FixHarness
@@ -83,3 +89,32 @@ async def test_a_structured_answer_ends_the_run_over_the_hooks_objection(
     assert "[result] success" in run.output
     assert len(checks.tested) == 2  # the hook ran, and the tests failed
     assert len(run.api.requests) == 3  # but the agent wasn't sent back
+
+
+async def test_a_crashing_stop_hook_lets_the_agent_finish(harness: FixHarness) -> None:
+    calls = []
+
+    async def crash(
+        input_data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        calls.append(input_data["hook_event_name"])
+        raise RuntimeError("bug in the hook")
+
+    def break_the_hook(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+        broken = [HookMatcher(hooks=[crash], on_failure="block")]
+        return dataclasses.replace(options, hooks={**(options.hooks or {}), "Stop": broken})
+
+    run = await harness.run(
+        [
+            [harness.read()],
+            [harness.bump("jinja2", "3.0.3", "3.1.6")],
+            [say("done")],
+            [say("never asked for")],
+        ],
+        FakeChecks(passes=needs_jinja_30),
+        tweak=break_the_hook,
+    )
+    assert calls == ["Stop"]
+    assert "[result] success" in run.output
+    assert len(run.api.requests) == 3  # on_failure="block" didn't send the agent back
+    assert run.code == 1 and run.pyproject == harness.original  # the program noticed
