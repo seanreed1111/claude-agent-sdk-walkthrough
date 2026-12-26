@@ -28,6 +28,7 @@ Each post's folder has its own `pyproject.toml` with exact versions and its own 
 | 1. [Build a real agent with the Claude Agent SDK for Python, step by step](https://seanreed1111.github.io/blog/claude-agent-sdk-walkthrough/) | [`posts/01-audit-agent`](posts/01-audit-agent) | To read a project's pins, look up new versions and known security problems, and return a checked report |
 | 2. [Let a Claude agent fix your dependencies, and undo it when the tests fail](https://seanreed1111.github.io/blog/claude-agent-sdk-fix-dependencies-with-hooks-and-rollback/) | [`posts/02-fix-pins`](posts/02-fix-pins) | To raise outdated pins itself, with every edit checked, the project's tests as the judge, and a rollback when they fail |
 | 3. [Read any Claude Agent SDK script: the choices that decide what your agent really does](https://seanreed1111.github.io/blog/claude-agent-sdk-read-any-script/) | [`posts/03-read-a-run`](posts/03-read-a-run) | Nothing new. This one teaches the reader: how to review an agent script, with a flawed audit script to practise on |
+| 4. [Lead a team of Claude subagents with contracts they can't ignore](https://seanreed1111.github.io/blog/claude-agent-sdk-supervisor-subagents-and-pydantic-contracts/) | [`posts/04-review-team`](posts/04-review-team) | To lead specialists: typed tasks and reports, failures that come back as data, and a final answer checked against the record |
 
 Post 1 also has one branch per part (`part-1-first-agent` to `part-5-validation`), which the post links to. Its folder holds the same code as the last of them.
 
