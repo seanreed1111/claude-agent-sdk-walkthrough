@@ -37,6 +37,11 @@ def _is_secret(name: str) -> bool:
 
 
 def _inside(project_dir: Path, candidate: str) -> bool:
+    # For Glob, the CLI trims the path and expands "~" after this check has seen the raw text.
+    # So "~" would look like a folder in the project, and the CLI would list the home folder.
+    # It also trims \ufeff, which Python's strip() leaves alone.
+    if candidate.startswith("~") or candidate != candidate.strip().strip("\ufeff"):
+        return False
     root = project_dir.resolve()
     path = Path(candidate)
     resolved = (path if path.is_absolute() else root / path).resolve()
