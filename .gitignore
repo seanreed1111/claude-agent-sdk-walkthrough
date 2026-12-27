@@ -23,9 +23,11 @@ htmlcov/
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
+*.db-journal
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
 
 # The example projects ship decoy .env files as test fixtures (their values contain FAKEFAKEFAKE).
 !posts/*/examples/*/.env
+!posts/*/examples/workspaces/*/*/.env
