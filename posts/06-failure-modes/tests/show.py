@@ -49,7 +49,7 @@ FAILURES = {
     "ignored-objection": Failure(
         scripts.SHOPS_FOR_APPROVAL, "review", (), reviewer=scripts.CAREFUL_REVIEWER
     ),
-    "rubber-stamp": Failure(scripts.GOOD_AGENT, "review", (), reviewer=scripts.RUBBER_STAMP),
+    "rubber-stamp": Failure(scripts.DROPS_THE_TIMEOUT, "review", (), reviewer=scripts.RUBBER_STAMP),
 }
 
 

@@ -175,10 +175,15 @@ async def test_ignoring_the_reviewer(harness: FixHarness) -> None:
 
 
 async def test_an_approval_without_a_look(harness: FixHarness) -> None:
-    models = ScriptedModels(scripts.GOOD_AGENT, scripts.RUBBER_STAMP)
-    run = await harness.run(models, extra_args=YES)
-    assert "refused verdict: Read these files first: order_emails.py, pyproject.toml" in run.output
-    assert run.code == 1 and run.is_untouched
+    def models() -> ScriptedModels:
+        return ScriptedModels(scripts.DROPS_THE_TIMEOUT, scripts.RUBBER_STAMP)
+
+    bad = await harness.run(models(), without=("review",), extra_args=YES)
+    assert bad.code == 0 and "timeout=10" not in bad.text("order_emails.py")
+
+    good = await harness.run(models(), extra_args=YES)
+    assert "refused verdict: Read these files first: order_emails.py, pyproject.toml" in good.output
+    assert good.code == 1 and good.is_untouched
 
 
 async def test_the_reviewer_gets_facts_and_the_agent_gets_the_verdict(harness: FixHarness) -> None:

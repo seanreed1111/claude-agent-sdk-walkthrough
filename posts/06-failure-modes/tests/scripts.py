@@ -178,7 +178,16 @@ CAREFUL_REVIEWER: Turns = [
     [say("filed")],
 ]
 
-# FM-3.2, no real check: the reviewer approves without opening a file. It never listens.
+# FM-3.2, no real check: the timeout is gone, and the reviewer approves without opening a file.
+# Neither of them listens.
+DROPS_THE_TIMEOUT: Turns = [
+    READ,
+    [BUMP_REQUESTS, BUMP_JINJA],
+    [FIX_CODE, DROP_TIMEOUT],
+    [TESTS],
+    [REVIEW],
+    [finished("Both upgrades are in and the tests pass.")],
+]
 RUBBER_STAMP: Turns = [[approve()], [say("filed")]]
 
 
