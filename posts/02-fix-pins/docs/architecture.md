@@ -78,7 +78,7 @@ flowchart TB
 
 ## 4. How one edit is approved
 
-`fix_policy` (`src/dep_doctor/fix_policy.py::21`) is one pure function. The `PreToolUse` hook and `can_use_tool` both call it, through `make_policy_hook` and `make_policy_callback` (`src/dep_doctor/permissions.py::86`).
+`fix_policy` (`src/dep_doctor/fix_policy.py::21`) is one pure function. The `PreToolUse` hook and `can_use_tool` both call it, through `make_policy_hook` and `make_policy_callback` (`src/dep_doctor/permissions.py::90`).
 
 ```mermaid
 flowchart LR
