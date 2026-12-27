@@ -27,7 +27,7 @@ class SdkRunner:
     ``receive_response()`` ends at the first result, and leaving the ``async with`` stops
     the process.
 
-    That is safe only because nothing works in the background: see ``base_options()``.
+    That is safe only because nothing works in the background: see ``build_options()``.
     """
 
     async def run(self, prompt: str, options: ClaudeAgentOptions) -> AsyncIterator[Message]:

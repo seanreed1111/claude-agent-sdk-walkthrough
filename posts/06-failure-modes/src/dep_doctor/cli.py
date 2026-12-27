@@ -16,10 +16,10 @@ from claude_agent_sdk import ClaudeAgentOptions, ClaudeSDKError, ResultMessage
 from pydantic import ValidationError
 
 from dep_doctor.agent import build_options, fix_prompt
-from dep_doctor.brief import PINS
+from dep_doctor.brief import PINS, brief_problem
 from dep_doctor.checks import ProjectChecks, SubprocessRunner, UvChecks
 from dep_doctor.config import Settings
-from dep_doctor.contracts import Brief, Finished, Goal, Report, explain
+from dep_doctor.contracts import Blocked, Brief, Finished, Goal, Report, explain
 from dep_doctor.guards import ALL_GUARDS, Guard, Guards
 from dep_doctor.job import Job
 from dep_doctor.keys import ApiKeyProvider, SettingsKeyProvider
@@ -118,6 +118,11 @@ async def run_fix(
     if Guard.ASK not in active and brief.may_edit_code is None:
         brief = brief.model_copy(update={"may_edit_code": True})  # the failure: silence is a yes
     workspace = Workspace(args.path, scratch / "work")
+    pins = workspace.start.get(PINS, b"").decode("utf-8", errors="replace")
+    if impossible := brief_problem(brief, pins):
+        raise SystemExit(f"dep-doctor: {impossible}")
+    if workspace.left_out:
+        say(f"Left out of the agent's copy: {one_line(', '.join(workspace.left_out))}")
     job = Job(
         brief=brief,
         workspace=workspace,
@@ -128,10 +133,11 @@ async def run_fix(
     options = build_options(settings, key_provider, job, guards, active, checks, person)
     report, problem, cost = await run_agent(runner, options, fix_prompt(job))
 
-    # The agent's report is what it believes. What counts is the record.
+    # What counts is the record. The agent can hold its work back, but not push it through.
     is_finished = report is not None and isinstance(report.outcome, Finished)
+    is_blocked = report is not None and isinstance(report.outcome, Blocked)
     items = job.open_items() if Guard.RECORD in active else []
-    is_done = not items if Guard.RECORD in active else is_finished
+    is_done = not items and not is_blocked if Guard.RECORD in active else is_finished
     if problem:
         say(f"\nThe agent handed in {problem}.")
     if is_done:
@@ -140,13 +146,13 @@ async def run_fix(
         except ProjectChanged as exc:
             say(f"\nNothing was changed: {exc}.")
             return 1
-        say(f"\nDone. Changed: {', '.join(workspace.changed()) or 'nothing'}")
+        say(f"\nDone. Changed: {one_line(', '.join(workspace.changed())) or 'nothing'}")
         if PINS in workspace.changed() and (workspace.project_dir / "uv.lock").exists():
             say("uv.lock is now behind pyproject.toml: run `uv lock`.")
     else:
         say("\nNot done, so your project is unchanged. Still open:")
         for item in items or ["the agent didn't report finished"]:
-            say(f"- {one_line(item)}")
+            say(f"- {item}")
         if job.is_decision_pending:
             say(f"Waiting for you: {MAY_EDIT_CODE}\nAnswer with --may-edit-code yes or no.")
     if report is not None:

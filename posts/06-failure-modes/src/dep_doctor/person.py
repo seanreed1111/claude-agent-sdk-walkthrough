@@ -21,9 +21,15 @@ class Nobody:
 
 
 class TerminalPerson:
-    """Asks in the terminal. The question is the program's, and the reason is the agent's."""
+    """Asks in the terminal. The question is the program's, and the reason is the agent's.
+
+    Anything but a clear yes or no counts as no answer.
+    """
 
     async def decide(self, question: str, reason: str) -> bool | None:
         prompt = f"\n{question}\n  The agent's reason: {reason}\n  [y/n] "
-        answer = await anyio.to_thread.run_sync(input, prompt, abandon_on_cancel=True)
+        try:
+            answer = await anyio.to_thread.run_sync(input, prompt, abandon_on_cancel=True)
+        except EOFError:  # Ctrl-D
+            return None
         return {"y": True, "yes": True, "n": False, "no": False}.get(answer.strip().lower())

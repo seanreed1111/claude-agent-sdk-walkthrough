@@ -43,11 +43,12 @@ async def test_reviews_run_out(harness: FixHarness) -> None:
         [scripts.DROP_TIMEOUT],
         [scripts.TESTS],
         [scripts.REVIEW],
-        [scripts.blocked("review_rejected")],
+        [scripts.blocked("review_rejected", "The reviewer still objects.")],
     ]
     reviewer = [scripts.READ, [scripts.object_to("no")], [say("filed")]]
     run = await harness.run(ScriptedModels(agent, reviewer), extra_args=YES, max_tries=1)
-    assert "No more reviews" in run.output
+    assert "No more reviews" in run.output and "refused report" not in run.output
+    assert "The agent's note: The reviewer still objects." in run.output
     assert run.code == 1 and run.is_untouched
 
 
@@ -87,3 +88,24 @@ async def test_files_outside_the_workspace_are_out_of_reach(harness: FixHarness)
     )
     run = await harness.run(models)
     assert run.output.count("refused Read: that is not one of this project's files") == 3
+
+
+async def test_the_agent_can_hold_finished_work_back(harness: FixHarness) -> None:
+    held = [*scripts.GOOD_AGENT[:-1], [scripts.blocked("cannot_do_it", "Something looks off.")]]
+    run = await harness.run(ScriptedModels(held, scripts.GOOD_REVIEWER), extra_args=YES)
+    assert run.code == 1 and run.is_untouched and "Something looks off." in run.output
+
+
+async def test_an_impossible_request_costs_nothing(harness: FixHarness) -> None:
+    models = ScriptedModels(scripts.GOOD_AGENT)
+    with pytest.raises(SystemExit, match="reqeusts is not an exact == pin"):
+        await harness.run(models, goals=["reqeusts=2.34.2"])
+    assert not models.requests["agent"]
+
+
+async def test_two_reviews_in_one_turn_are_one_too_many(harness: FixHarness) -> None:
+    agent = [*scripts.DROPS_THE_TIMEOUT[:4], [scripts.REVIEW, scripts.REVIEW], [scripts.finished()]]
+    run = await harness.run(ScriptedModels(agent, scripts.CAREFUL_REVIEWER), extra_args=YES)
+    assert "refused Agent: One review at a time." in run.output
+    assert run.output.count("reviewer objected: ") == 1
+    assert run.code == 1 and run.is_untouched

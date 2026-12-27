@@ -72,6 +72,7 @@ def make_server(
                 job.say(f"question left open: {MAY_EDIT_CODE}")
                 return text_result("Nobody can answer now. Report blocked: decision_needed.")
             job.brief = job.brief.model_copy(update={"may_edit_code": answer})
+            job.is_decision_pending = False
             job.say(f"the owner says {'yes' if answer else 'no'} to editing the code")
         return text_result(
             "Yes, you may edit the code. Not the tests."

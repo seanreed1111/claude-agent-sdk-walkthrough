@@ -54,12 +54,14 @@ class Guards:
         self._job = job
         self._active = active
         self._max_tries = max_tries
-        self._calls: Counter[tuple[str, ...]] = Counter()
+        self._calls: Counter[tuple[object, ...]] = Counter()
         self._refused_repeats = 0
         self._reminders = 0
         self._has_report = False
-        self.review_state: str | None = None  # the version the open review is about
-        self._seen_by_reviewer: set[str] = set()
+        self._reviews_opened = 0
+        self._is_review_open = False
+        self.review_state: str | None = None  # the version the newest review is about
+        self._opened_by_reviewer: set[str] = set()
 
     # --- before a tool runs -------------------------------------------------------------
 
@@ -97,8 +99,10 @@ class Guards:
         return self._job.workspace.name_of(str(tool_input.get("file_path", "")))
 
     def _check_repeat(self, name: str, tool_input: dict[str, Any]) -> HookJSONOutput | None:
-        """The same call on the same version of the files gives the same answer."""
-        key = (name, json.dumps(tool_input, sort_keys=True), self._job.workspace.state())
+        """The same call gives the same answer, as long as nothing else has changed."""
+        job, call = self._job, json.dumps(tool_input, sort_keys=True)
+        situation = (job.workspace.state(), job.brief.may_edit_code, not job.before_review())
+        key = (name, call, situation)
         self._calls[key] += 1
         if self._calls[key] <= 2:  # twice is fine: the first answer may be far back by now
             return None
@@ -117,7 +121,7 @@ class Guards:
             }
         return self._refuse(
             name,
-            "You made this exact call twice, and no file has changed since. The answer would be "
+            "You made this exact call twice, and nothing has changed since. The answer would be "
             "the same. Use it, try something else, or report blocked.",
         )
 
@@ -128,6 +132,8 @@ class Guards:
         workspace, files = self._job.workspace, self._job.workspace.files()
         old, new = str(tool_input.get("old_string", "")), str(tool_input.get("new_string", ""))
         before = files[name].decode("utf-8", errors="replace")
+        if "\r\n" in before and "\r\n" not in old:  # the CLI shows and accepts plain \n
+            old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
         count = before.count(old) if old else 0
         if count == 0:
             return self._refuse("Edit", f"old_string must match text in {name} exactly")
@@ -138,12 +144,6 @@ class Guards:
         problem = change_problem(self._job.brief, name, start, after)
         if problem and Guard.BRIEF in self._active:
             return self._refuse("Edit", problem)
-        if Guard.REPEATS in self._active:
-            state = workspace.state(files | {name: after.encode()})
-            if self._job.tests.get(state) is False:
-                return self._refuse(
-                    "Edit", "that goes back to a version whose tests already failed"
-                )
         return {}
 
     def _check_report(self, tool_input: dict[str, Any]) -> HookJSONOutput:
@@ -164,12 +164,16 @@ class Guards:
         job, state = self._job, self._job.workspace.state()
         if items := job.before_review():
             return self._refuse("Agent", "Not ready for review:\n- " + "\n- ".join(items))
+        if self._is_review_open:  # two calls in one turn would run side by side
+            return self._refuse("Agent", "One review at a time.")
         if state in job.reviews:
             return self._refuse("Agent", "This version was reviewed already. Change it first.")
-        if len(job.reviews) >= self._max_tries:
-            return self._refuse("Agent", "No more reviews. Report blocked: review_rejected.")
+        if self._reviews_opened >= self._max_tries:
+            return self._refuse("Agent", "No more reviews. Hand in your report as blocked.")
+        self._reviews_opened += 1
+        self._is_review_open = True
         self.review_state = state
-        self._seen_by_reviewer = set()
+        self._opened_by_reviewer = set()
         task = {
             "request": [goal.model_dump() for goal in job.brief.goals],
             "changed_files": list(job.workspace.changed()),
@@ -188,24 +192,25 @@ class Guards:
         }
 
     def _check_verdict(self, tool_input: dict[str, Any]) -> HookJSONOutput:
-        """An approval counts only from a reviewer that opened what it approves."""
+        """A verdict counts only from a reviewer that opened what it judges."""
         try:
             Verdict.model_validate(tool_input)
         except ValidationError as exc:
             return self._refuse("verdict", explain(exc))
-        unread = self._job.workspace.changed().keys() - self._seen_by_reviewer
-        if unread:
-            return self._refuse("verdict", f"Read these files first: {', '.join(sorted(unread))}")
+        unopened = self._job.workspace.changed().keys() - self._opened_by_reviewer
+        if unopened:
+            names = ", ".join(sorted(unopened))
+            return self._refuse("verdict", f"Read these files first: {names}")
         return {}
 
     async def after_read(
         self, data: HookInput, tool_use_id: str | None, context: HookContext
     ) -> HookJSONOutput:
-        """``PostToolUse`` runs only for calls that worked, so this is what was really read."""
+        """``PostToolUse`` runs only for calls that worked, so this is what was really opened."""
         assert data["hook_event_name"] == "PostToolUse"
         name = self._name_of(data["tool_input"])
         if data.get("agent_type") == REVIEWER and name is not None:
-            self._seen_by_reviewer.add(name)
+            self._opened_by_reviewer.add(name)
         return {}
 
     async def after_review(
@@ -213,10 +218,18 @@ class Guards:
     ) -> HookJSONOutput:
         """The agent reads the verdict on record, not the reviewer's closing words."""
         assert data["hook_event_name"] == "PostToolUse"
+        self._is_review_open = False
         verdict = self._job.reviews.get(self.review_state or "")
         text = verdict.model_dump_json() if verdict else "The reviewer gave no verdict."
         output = {**data["tool_response"], "content": [{"type": "text", "text": text}]}
         return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": output}}
+
+    async def after_failed_review(
+        self, data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        """The review itself broke off, for example on an API error. It may be tried again."""
+        self._is_review_open = False
+        return {}
 
     # --- stopping -------------------------------------------------------------------------
 
@@ -244,5 +257,6 @@ class Guards:
                 HookMatcher(matcher="Read", hooks=[self.after_read]),
                 HookMatcher(matcher="Agent", hooks=[self.after_review], on_failure="block"),
             ],
+            "PostToolUseFailure": [HookMatcher(matcher="Agent", hooks=[self.after_failed_review])],
             "Stop": [HookMatcher(hooks=[self.before_stop])],
         }

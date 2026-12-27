@@ -33,12 +33,25 @@ def _files(root: Path) -> dict[str, bytes]:
     return found
 
 
+def _left_out(root: Path) -> list[str]:
+    """What a person may miss in the copy: links and files named like secrets, not caches."""
+    found: list[str] = []
+    for path in sorted(root.iterdir()):
+        if _is_left_out(path):
+            if path.is_symlink() or path.is_file():
+                found.append(path.name)
+        elif path.is_dir():
+            found += [f"{path.name}/{name}" for name in _left_out(path)]
+    return found
+
+
 class Workspace:
     """A copy of the project without its secrets, and what changed in it."""
 
     def __init__(self, project_dir: Path, folder: Path) -> None:
         self.project_dir = project_dir.resolve()
         self.start = _files(self.project_dir)
+        self.left_out = _left_out(self.project_dir)
         self.root = (folder / self.project_dir.name).resolve()
         for name, data in self.start.items():
             target = self.root / name
@@ -59,10 +72,10 @@ class Workspace:
         name = resolved.relative_to(self.root).as_posix()
         return name if name in self.files() else None
 
-    def state(self, files: dict[str, bytes] | None = None) -> str:
+    def state(self) -> str:
         """A short fingerprint of every file. Any edit gives a new one, and undoing it the old."""
         digest = hashlib.sha256()
-        for name, data in sorted((self.files() if files is None else files).items()):
+        for name, data in self.files().items():
             digest.update(f"{name}\0{len(data)}\0".encode() + data)
         return digest.hexdigest()[:12]
 

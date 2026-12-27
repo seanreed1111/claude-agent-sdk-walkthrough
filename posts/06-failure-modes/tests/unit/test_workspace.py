@@ -26,6 +26,7 @@ def workspace(project: Path, tmp_path: Path) -> Workspace:
 
 def test_secrets_and_links_are_not_copied(workspace: Workspace) -> None:
     assert list(workspace.start) == ["app.py", "pyproject.toml", "sub/mod.py"]
+    assert workspace.left_out == [".ENV.local", ".env", "linked", "notes.txt", "prod.env"]
     copied = {p.relative_to(workspace.root).as_posix() for p in workspace.root.rglob("*")}
     assert copied == {"app.py", "pyproject.toml", "sub", "sub/mod.py"}
 

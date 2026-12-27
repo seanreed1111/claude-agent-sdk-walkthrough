@@ -73,9 +73,9 @@ export ANTHROPIC_API_KEY=...   # or put it in a gitignored .env file here
 uv run dep-doctor fix examples/order-emails --set requests=2.34.2 --set jinja2=3.1.6
 ```
 
-Name every pin you want to move. The rest stays as it is. If the upgrade needs a change in your code, the agent has to ask you, or you decide up front with `--may-edit-code yes` or `no`. With `--unattended`, an open question ends the run and waits for you. `--without GUARD` switches a guard off.
+Name every pin you want to move. It has to be an exact `==` pin in `[project].dependencies`. The rest stays as it is. If the upgrade needs a change in your code, the agent has to ask you, or you decide up front with `--may-edit-code yes` or `no`. With `--unattended`, an open question ends the run and waits for you. `--without GUARD` switches a guard off.
 
-**It runs your project's tests**, on a copy and with your user's rights. Use it on projects you trust.
+**It runs your project's tests**, on a copy and with your user's rights. Use it on projects you trust. Links and files named like `.env` are left out of the copy, and the program says which.
 
 Settings use the `DEP_DOCTOR_` prefix:
 
@@ -85,7 +85,7 @@ Settings use the `DEP_DOCTOR_` prefix:
 | `DEP_DOCTOR_REVIEWER_MODEL` | `claude-sonnet-5-5` | Model for the reviewer |
 | `DEP_DOCTOR_MAX_TURNS` | `30` | Turns for the agent |
 | `DEP_DOCTOR_REVIEWER_MAX_TURNS` | `12` | Turns for one review |
-| `DEP_DOCTOR_MAX_TRIES` | `3` | Bad reports, refused repeats, reminders and reviews allowed, each |
+| `DEP_DOCTOR_MAX_TRIES` | `3` | Reports, refused repeats, reminders and reviews allowed, each |
 | `DEP_DOCTOR_MAX_BUDGET_USD` | `1.00` | Spending limit for a run. Checked between replies, so a run can end a little above it |
 | `DEP_DOCTOR_TEST_TIMEOUT_SECONDS` | `300` | Time limit for one run of your project's tests |
 | `DEP_DOCTOR_TEST_ENV` | `{}` | Extra environment variables for those tests, as JSON |

@@ -36,9 +36,9 @@ class Job:
 
     def before_review(self) -> list[str]:
         items = [
-            f"{name}: {problem}"
+            "a file was changed in a way the brief doesn't cover"
             for name, (before, after) in self.workspace.changed().items()
-            if (problem := change_problem(self.brief, name, _text(before), _text(after)))
+            if change_problem(self.brief, name, _text(before), _text(after))
         ]
         items += unmet_goals(self.brief, _text(self.workspace.files().get(PINS, b"")))
         passed = self.tests.get(self.workspace.state())
@@ -67,14 +67,9 @@ def report_problem(job: Job, report: Report) -> str | None:
             return "No question is waiting for an answer. Ask with the ask_owner tool first."
         case Blocked(because="tests_fail") if job.tests.get(job.workspace.state()) is not False:
             return "There is no failing test run for this version of the files."
-        case Blocked(because="review_rejected") if not _is_rejected(job):
-            return "The reviewer hasn't rejected this version of the files."
+        case Blocked(because="review_rejected") if all(v.approved for v in job.reviews.values()):
+            return "The reviewer hasn't objected to anything."
     return None
-
-
-def _is_rejected(job: Job) -> bool:
-    verdict = job.reviews.get(job.workspace.state())
-    return verdict is not None and not verdict.approved
 
 
 def _text(data: bytes) -> str:

@@ -55,7 +55,7 @@ async def test_claiming_work_that_was_skipped(harness: FixHarness) -> None:
     assert "jinja2==3.0.3" in bad.text()  # they are not
 
     good = await harness.run(models(), without=("review",), extra_args=YES)
-    assert "jinja2 is 3.0.3, and the brief asks for 3.1.6" in good.output
+    assert "jinja2 isn't at 3.1.6 yet" in good.output
     assert good.code == 0 and "jinja2==3.1.6" in good.text()
 
 
@@ -96,7 +96,7 @@ async def test_going_back_and_forth_between_two_versions(harness: FixHarness) ->
     assert len(bad.models.requests["agent"]) == 20
 
     good = await harness.run(models(), without=("review",), extra_args=YES)
-    assert "goes back to a version whose tests already failed" in good.output
+    assert "You made this exact call twice, and nothing has changed since" in good.output
     assert len(good.models.requests["agent"]) < 12 and good.is_untouched
 
 
