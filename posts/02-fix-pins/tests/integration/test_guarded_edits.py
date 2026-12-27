@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,3 +84,21 @@ async def test_without_the_shortcuts_the_callback_approves_each_edit(harness: Fi
     # The hook had no objection, but nothing approved the edit, so it didn't happen.
     assert run.pyproject == harness.original
     assert "requested permissions to write" in run.output
+
+
+@pytest.mark.parametrize("path", ["~", " {outside}"])
+async def test_glob_cannot_list_a_folder_outside_the_project(
+    harness: FixHarness, tmp_path: Path, path: str
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "private-file-name.txt").write_text("")
+
+    def tweak(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+        return dataclasses.replace(options, env={**options.env, "HOME": str(outside)})
+
+    glob = call("Glob", pattern="*.txt", path=path.format(outside=outside))
+    run = await harness.run([[glob], [say("Nothing there.")]], tweak=tweak)
+    sent = json.dumps(run.api.requests)
+    assert "private-file-name" not in sent
+    assert "is outside the project" in sent
