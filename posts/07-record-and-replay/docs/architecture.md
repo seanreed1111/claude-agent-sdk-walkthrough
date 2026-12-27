@@ -136,7 +136,7 @@ There are three ears, because none of them hears everything:
 | Message stream | Calls that the CLI turned down by itself. Thinking. Checkpoints. The result | `src/runlog/recorder.py::304` |
 | Facts | Test results, verdicts, answers, whether the brief covers an edit | `src/runlog/recorder.py::144` |
 
-- `wrap` puts a listener at each hook and wraps the guards' own hooks, so a decision is written down together with its reason. The listener for tool calls is registered with `on_failure="block"`: a step that can't be written down doesn't happen.
+- `wrap` puts a listener at the hooks for tool calls and subagents, and wraps the guards' own hooks, so a decision is written down together with its reason. The listener for tool calls is registered with `on_failure="block"`: a call that can't be written down doesn't happen.
 - The model's answers come from the CLI itself, which writes each request before sending it, and each answer (`src/runlog/calls.py::24`). Its files hold secrets, so `close()` (`src/runlog/recorder.py::165`) runs in a `finally` (`src/dep_doctor/fix.py::118`), cleans them and deletes them.
 - The CLI blanks out thinking text in those files. `ingest` puts it back from the message stream, matched by its signature.
 - The run id has 32 hex digits, so it can serve as an OpenTelemetry trace id (`src/dep_doctor/agent.py::66`).
@@ -166,7 +166,7 @@ A rule is a function from events to findings (`src/runlog/rules.py::17`). The sa
 
 A finding becomes an error line through a table that says what to do about it (`src/dep_doctor/failures.py::107`, `src/runlog/errors.py::97`). `tests/integration/test_findings.py` shows for each failure how much the record has to know before a rule can see it.
 
-A program that is killed can't report itself. The next recorded run closes its record and writes `RUN_CUT_OFF`, also for a cancelled run (`src/dep_doctor/again.py::70`).
+A program that is killed can't report itself. The next recorded run closes its record and writes `RUN_CUT_OFF`, also for a cancelled run (`src/dep_doctor/again.py::81`).
 
 ## 12. Playing a run again
 
@@ -183,12 +183,12 @@ flowchart TB
     REC & R2 --> D["first difference"]
 ```
 
-`play` (`src/dep_doctor/again.py::223`) starts the same program again with four parts swapped out:
+`play` (`src/dep_doctor/again.py::232`) starts the same program again with four parts swapped out:
 
-- **The project** is rebuilt from the record (`src/dep_doctor/again.py::215`). The one you ran it on is never opened.
-- **The model** is `ReplayServer` (`src/runlog/replay.py::62`), on a free port of this machine. `ReplayRunner` (`src/dep_doctor/again.py::164`) points the CLI at it, with a fake key, and switches off cloud providers that the shell may have set.
-- **The project's tests** are looked up by the version of the files (`src/dep_doctor/again.py::116`).
-- **The owner** gives the recorded answers in order (`src/dep_doctor/again.py::142`).
+- **The project** is rebuilt from the record (`src/dep_doctor/again.py::224`). The one you ran it on is never opened.
+- **The model** is `ReplayServer` (`src/runlog/replay.py::62`), on a free port of this machine. `ReplayRunner` (`src/dep_doctor/again.py::175`) points the CLI at it, with a fake key, and switches off every other provider that the shell may have set (`src/dep_doctor/again.py::50`).
+- **The project's tests** are looked up by the version of the files (`src/dep_doctor/again.py::127`).
+- **The owner** gives the recorded answers in order (`src/dep_doctor/again.py::153`).
 
 An answer is found by its place: which conversation, and how many answers that conversation has had. Subagents run side by side, so `Conversations` (`src/runlog/wire.py::105`) tells conversations apart by what the request repeats, and not by the order of arrival. Then five parts of the request are compared with the recorded ones (`src/runlog/wire.py::57`): settings, system prompt, tools, the CLI's own notes, and messages. At the first difference the server stops with HTTP 403, because the CLI sends most other refusals again with a changed request.
 
@@ -198,9 +198,9 @@ An answer is found by its place: which conversation, and how many answers that c
 
 ## 13. Checkpoints, and what a kill leaves behind
 
-- **Files:** `files_at` (`src/dep_doctor/again.py::96`) rebuilds them as they were after any step. `runs files RUN --at STEP --into FOLDER` writes them to a new folder.
+- **Files:** `files_at` (`src/dep_doctor/again.py::107`) rebuilds them as they were after any step. `runs files RUN --at STEP --into FOLDER` writes them to a new folder.
 - **Conversation:** each `checkpoint` event holds the session and message ids that the SDK's `resume` and `resume_session_at` take (`src/runlog/events.py::99`). This program only records them.
-- **After a kill:** `events.jsonl` is complete but for perhaps its last line, and the CLI's request files are still there. `read_in` (`src/dep_doctor/again.py::63`) finishes the record when it's opened for a replay.
+- **After a kill:** `events.jsonl` is complete but for perhaps its last line, and the CLI's request files are still there. `read_in` (`src/dep_doctor/again.py::74`) finishes the record when it's opened for a replay.
 
 ## 14. Which failure is answered where
 
@@ -228,7 +228,7 @@ FM-1.4 and FM-2.1 (lost or restarted conversations) don't have a guard. They do 
 - **A reviewer that opens files and doesn't think.** The program sees that a file was opened, not that it was understood. It also counts a read of a single line, or one in the same turn as the verdict.
 - **A wrong request.** The guards hold the agent to the brief, whatever it says.
 - **Code that runs in tests.** The project's tests run with your user's rights, on a copy.
-- **Secrets in ordinary text.** The record holds what the agent read. Taking out known secrets and common shapes doesn't catch everything.
+- **Secrets in ordinary text.** The record holds what the agent read. Taking out known secrets and common shapes doesn't catch everything. The CLI also keeps its own transcript under `~/.claude/projects`, and this program doesn't clean that.
 - **Wrong conclusions from a replay.** It shows what this program does with those answers. What a model would answer today is another question.
 - **A project that needs a link or a `.env` file for its tests.** Those are left out of the copy.
 

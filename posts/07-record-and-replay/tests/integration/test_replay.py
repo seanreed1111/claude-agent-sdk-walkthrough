@@ -13,6 +13,7 @@ from claude_agent_sdk import ClaudeAgentOptions, Message
 from pydantic import SecretStr
 
 from dep_doctor import agent
+from dep_doctor.again import OTHER_PROVIDERS
 from dep_doctor.checks import CheckResult
 from dep_doctor.runner import SdkRunner
 from runlog.events import Fact, RunStarted, ToolRefused
@@ -165,14 +166,17 @@ async def test_a_changed_prompt_can_be_accepted(
     assert again.is_same, again.summary()
 
 
-async def test_a_replay_ignores_a_cloud_provider_in_the_shell(harness: FixHarness) -> None:
-    """With Bedrock switched on, the CLI would ignore the replay server and use real money."""
+@pytest.mark.parametrize("provider", OTHER_PROVIDERS)
+async def test_a_replay_ignores_another_provider_in_the_shell(
+    harness: FixHarness, provider: str
+) -> None:
+    """With one of these switched on, the CLI could go past the replay server and cost money."""
     _, log = await record(harness, "stale-tests")
 
     class CloudShell(SdkRunner):
         async def run(self, prompt: str, options: ClaudeAgentOptions) -> AsyncIterator[Message]:
             shell = {
-                "CLAUDE_CODE_USE_BEDROCK": "1",
+                f"CLAUDE_CODE_USE_{provider}": "1",
                 "ANTHROPIC_BEDROCK_BASE_URL": "http://127.0.0.1:9",
                 "AWS_BEARER_TOKEN_BEDROCK": "FAKEFAKEFAKE",
                 "AWS_REGION": "us-east-1",

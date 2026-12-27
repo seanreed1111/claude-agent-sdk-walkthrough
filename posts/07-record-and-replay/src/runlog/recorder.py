@@ -186,7 +186,7 @@ class Recorder:
             for name, matchers in (options.hooks or {}).items()
         }
         for name in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
-            # A step that can't be written down doesn't happen.
+            # A call that can't be written down doesn't happen.
             mine = HookMatcher(hooks=[self._listen], on_failure="block")
             hooks[cast(Any, name)] = [mine, *hooks.get(cast(Any, name), [])]
         for name in ("SubagentStart", "SubagentStop"):

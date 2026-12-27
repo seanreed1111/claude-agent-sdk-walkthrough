@@ -74,6 +74,8 @@ export DEP_DOCTOR_RECORDS_RUNS=true
 uv run dep-doctor fix examples/order-emails --set requests=2.34.2 --set jinja2=3.1.6
 ```
 
+If it succeeds, it changes the example. `git checkout examples` brings it back.
+
 Name every pin you want to move. It has to be an exact `==` pin in `[project].dependencies`. The rest stays as it is. If the upgrade needs a change in your code, the agent has to ask you, or you decide up front with `--may-edit-code yes` or `no`. With `--unattended`, an open question ends the run and waits for you. `--without GUARD` switches a guard off.
 
 **It runs your project's tests**, on a copy and with your user's rights. Use it on projects you trust. Links and files named like `.env` are left out of the copy, and the program says which.
@@ -89,7 +91,7 @@ Name every pin you want to move. It has to be an exact `==` pin in `[project].de
 | `runs fork RUN --at 0:4` | Plays up to that answer, then asks the live model. Costs money |
 | `runs keep RUN --into FOLDER` | Copies the record, so that it can become a test |
 
-**A record holds what the agent read**, so treat it like the project itself. The folder can only be opened by you, known keys are taken out, and old records are deleted. A password in an ordinary sentence would still be in there.
+**A record holds what the agent read**, so treat it like the project itself. The folder can only be opened by you, known keys are taken out, and old records are deleted. A password in an ordinary sentence would still be in there. The CLI also keeps its own transcript under `~/.claude/projects`, which this program doesn't clean.
 
 Settings use the `DEP_DOCTOR_` prefix:
 

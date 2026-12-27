@@ -46,6 +46,17 @@ from runlog.store import RUN_ID, FolderRunLog, RunLog
 
 NO_KEY = SecretStr("sk-ant-replay-FAKEFAKEFAKE")  # the CLI won't start a request without one
 
+# Each has a CLAUDE_CODE_USE_ switch in the CLI, and would ignore the replay server.
+OTHER_PROVIDERS = (
+    "BEDROCK",
+    "VERTEX",
+    "FOUNDRY",
+    "MANTLE",
+    "ANTHROPIC_AWS",
+    "ANTHROPIC_GOOGLE_CLOUD",
+    "GATEWAY",
+)
+
 
 def known_secrets(settings: Settings) -> Redactor:
     """Everything secret that this program holds itself."""
@@ -174,9 +185,7 @@ class ReplayRunner:
             "ANTHROPIC_BASE_URL": self.server.url,
             "CLAUDE_CONFIG_DIR": str(self.config_dir),
             # The shell may point the CLI at a cloud provider, which would ignore the line above.
-            "CLAUDE_CODE_USE_BEDROCK": "0",
-            "CLAUDE_CODE_USE_VERTEX": "0",
-            "CLAUDE_CODE_USE_FOUNDRY": "0",
+            **{f"CLAUDE_CODE_USE_{name}": "0" for name in OTHER_PROVIDERS},
             "NO_PROXY": "127.0.0.1",
             "no_proxy": "127.0.0.1",
         }
