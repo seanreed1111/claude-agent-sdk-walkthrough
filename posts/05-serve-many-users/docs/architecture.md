@@ -104,9 +104,9 @@ The key includes the project's folder. Move `workspaces_dir`, and every message 
 | The Claude API refused | `api_error` | reported |
 | A bug | `crashed` | reported if known, otherwise the reservation |
 
-`_stop()` (`src/dep_doctor/turns.py::225`) interrupts and reads at the same time. The reply to an interrupt waits behind the messages already in the SDK's buffer, so `interrupt()` alone hangs when that buffer is full.
+`_stop()` (`src/dep_doctor/turns.py::228`) interrupts and reads at the same time. The reply to an interrupt waits behind the messages already in the SDK's buffer, so `interrupt()` alone hangs when that buffer is full.
 
-A run that is stopped is stopped by the task that owns it, under a shield (`src/dep_doctor/turns.py::228`). FastAPI leaves the dependency when the response is over or its reader is gone, and that cancels the task. Code in the endpoint's own `finally` would not do: a generator that waits for a slow reader only hears about the end when Python cleans it up, some time later.
+A run that is stopped is stopped by the task that owns it, under a shield (`src/dep_doctor/turns.py::231`). FastAPI leaves the dependency when the response is over or its reader is gone, and that cancels the task. Code in the endpoint's own `finally` would not do: a generator that waits for a slow reader only hears about the end when Python cleans it up, some time later.
 
 On SIGTERM, uvicorn waits up to `timeout_graceful_shutdown` (`src/dep_doctor/server.py::34`), then cancels open requests and doesn't wait for them to clean up. The lifespan's shutdown does (`src/dep_doctor/api.py::108`).
 

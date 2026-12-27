@@ -115,12 +115,15 @@ async def test_refusals_have_a_status_on_the_stream_too(start: Start) -> None:
         assert (await service.alice.http.post(path, json={"text": "hi"})).status_code == 429
 
 
-async def test_an_api_error_is_not_an_answer(start: Start) -> None:
+async def test_an_api_error_is_not_an_answer(
+    start: Start, caplog: pytest.LogCaptureFixture
+) -> None:
     async with start(lambda body: 400) as service:
         shop = await service.alice.start("shop")
         reply = await service.alice.ask(shop, "hi")
         assert (reply.status_code, reply.json()["reason"]) == (502, "api_error")
         assert "RAW-API-ERROR" not in reply.text
+        assert "RAW-API-ERROR" in caplog.text  # the details are in the server's log
         async with service.alice.watch(shop, "hi") as events:
             last = [event async for event in events][-1]
         assert last["reason"] == "api_error"

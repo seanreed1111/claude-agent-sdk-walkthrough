@@ -204,6 +204,9 @@ class Turns:
     async def _close(self, turn: Turn, send: MemoryObjectSendStream[Event]) -> None:
         """Settle first, answer second, so the next message is never refused as too early."""
         final = turn.final()
+        if isinstance(final, Ended) and final.reason == "api_error" and turn.result is not None:
+            # The client only gets the reason. What the API said is for whoever runs the server.
+            log.warning("turn %s: the API refused: %s", turn.id, turn.result.result)
         try:
             outcome = final.reason if isinstance(final, Ended) else final.kind
             await self._register.settle(turn.id, outcome, final.cost_usd)
