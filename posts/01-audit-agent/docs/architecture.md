@@ -118,9 +118,9 @@ flowchart LR
     CB -- deny --> X
 ```
 
-- `path_policy` (`src/dep_doctor/permissions.py::52`) is one pure function: Read and Glob only, inside the project only (symlinks resolved; `~` and spaces around a path refused, because the CLI would expand and trim them later), never `.env`, `.env.*` or `*.env`; unknown tools are denied. `ToolSearch` and `StructuredOutput` (`permissions.py::32`) pass, because they read no files.
-- The hook (`permissions.py::80`) is what stops a Read of `.env` inside the project, because that read is auto-approved before `can_use_tool` would ever be asked. `on_failure="block"` blocks the call if the hook itself crashes.
-- The callback (`permissions.py::103`) covers calls that still need approval, such as reads outside `cwd`.
+- `path_policy` (`src/dep_doctor/permissions.py::56`) is one pure function: Read and Glob only, inside the project only (symlinks resolved; `~` and spaces around a path refused, because the CLI would expand and trim them later), never `.env`, `.env.*` or `*.env`, also not through a symlink with another name; unknown tools are denied. `ToolSearch` and `StructuredOutput` (`permissions.py::32`) pass, because they read no files.
+- The hook (`permissions.py::84`) is what stops a Read of `.env` inside the project, because that read is auto-approved before `can_use_tool` would ever be asked. `on_failure="block"` blocks the call if the hook itself crashes.
+- The callback (`permissions.py::107`) covers calls that still need approval, such as reads outside `cwd`.
 
 ## 6. The two MCP servers
 
