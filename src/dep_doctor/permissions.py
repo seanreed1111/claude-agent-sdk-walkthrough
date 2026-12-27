@@ -29,8 +29,15 @@ ALLOWED_TOOLS = ("Read", "Glob")
 SECRET_PATTERNS = (".env", ".env.*", "*.env")
 
 
-def _is_secret(name: str) -> bool:
-    return any(fnmatch.fnmatch(name, pattern) for pattern in SECRET_PATTERNS)
+def _resolve(project_dir: Path, candidate: str) -> Path:
+    """Where a path really leads, with ``..`` and symlinks followed."""
+    return (project_dir.resolve() / candidate).resolve()
+
+
+def _is_secret(project_dir: Path, candidate: str) -> bool:
+    # A symlink can have a harmless name, so the name of the file it leads to counts too.
+    names = (Path(candidate).name, _resolve(project_dir, candidate).name)
+    return any(fnmatch.fnmatch(name, pattern) for name in names for pattern in SECRET_PATTERNS)
 
 
 def _inside(project_dir: Path, candidate: str) -> bool:
@@ -39,10 +46,7 @@ def _inside(project_dir: Path, candidate: str) -> bool:
     # It also trims \ufeff, which Python's strip() leaves alone.
     if candidate.startswith("~") or candidate != candidate.strip().strip("\ufeff"):
         return False
-    root = project_dir.resolve()
-    path = Path(candidate)
-    resolved = (path if path.is_absolute() else root / path).resolve()
-    return resolved == root or resolved.is_relative_to(root)
+    return _resolve(project_dir, candidate).is_relative_to(project_dir.resolve())
 
 
 def path_policy(project_dir: Path, tool_name: str, tool_input: dict[str, Any]) -> str | None:
@@ -56,7 +60,7 @@ def path_policy(project_dir: Path, tool_name: str, tool_input: dict[str, Any]) -
             return "Read needs a file_path"
         if not _inside(project_dir, file_path):
             return f"{file_path} is outside the project"
-        if _is_secret(Path(file_path).name):
+        if _is_secret(project_dir, file_path):
             return f"{Path(file_path).name} may hold secrets and is never read"
         return None
 
