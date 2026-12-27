@@ -1,0 +1,248 @@
+"""The guards: one place that every tool call, every finish and every stop has to pass.
+
+Each guard answers a failure mode with a question to the ``Job``. They can be switched off
+one by one, so you can watch the failure happen and then watch it being stopped.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import Counter
+from enum import StrEnum
+from typing import Any
+
+from claude_agent_sdk import HookContext, HookInput, HookJSONOutput, HookMatcher
+from claude_agent_sdk.types import HookEvent
+from pydantic import ValidationError
+
+from dep_doctor.brief import change_problem
+from dep_doctor.contracts import Report, Verdict, explain
+from dep_doctor.job import Job, report_problem
+from dep_doctor.tools import ASK_OWNER, FILE_VERDICT, RUN_TESTS, one_line
+
+REVIEWER = "reviewer"
+AGENT_TOOLS = ("Read", "Edit", RUN_TESTS, ASK_OWNER, "Agent", "StructuredOutput")
+REVIEWER_TOOLS = ("Read", FILE_VERDICT)
+
+
+class Guard(StrEnum):
+    BRIEF = "brief"  # changes the request doesn't cover
+    RECORD = "record"  # reports that the facts don't support
+    REPEATS = "repeats"  # the same step again, with nothing changed since
+    FINISH = "finish"  # stopping too early, or not stopping
+    ASK = "ask"  # assuming an answer instead of asking
+    REVIEW = "review"  # work that nobody else looked at
+
+
+ALL_GUARDS = frozenset(Guard)
+
+
+def deny(reason: str) -> HookJSONOutput:
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+    }
+
+
+class Guards:
+    """The hooks for one job."""
+
+    def __init__(self, job: Job, active: frozenset[Guard], max_tries: int) -> None:
+        self._job = job
+        self._active = active
+        self._max_tries = max_tries
+        self._calls: Counter[tuple[str, ...]] = Counter()
+        self._refused_repeats = 0
+        self._reminders = 0
+        self._has_report = False
+        self.review_state: str | None = None  # the version the open review is about
+        self._seen_by_reviewer: set[str] = set()
+
+    # --- before a tool runs -------------------------------------------------------------
+
+    async def before_tool(
+        self, data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        assert data["hook_event_name"] == "PreToolUse"
+        name, tool_input = data["tool_name"], data["tool_input"]
+        is_reviewer = data.get("agent_type") == REVIEWER
+        if name not in (REVIEWER_TOOLS if is_reviewer else AGENT_TOOLS):
+            return self._refuse(name, f"{name} is not one of your tools")
+        if name in ("Read", "Edit") and self._name_of(tool_input) is None:
+            return self._refuse(name, "that is not one of this project's files")
+        if name == FILE_VERDICT:
+            return self._check_verdict(tool_input)
+        if name == "StructuredOutput":
+            return self._check_report(tool_input)
+        if is_reviewer:
+            return {}
+        if Guard.FINISH in self._active and not self._job.open_items():
+            return self._refuse(name, "Everything asked for is done and checked. Report finished.")
+        if Guard.REPEATS in self._active and (stop := self._check_repeat(name, tool_input)):
+            return stop
+        if name == "Edit":
+            return self._check_edit(tool_input)
+        if name == "Agent":
+            return self._open_review()
+        return {}
+
+    def _refuse(self, name: str, reason: str) -> HookJSONOutput:
+        self._job.say(f"refused {name.rpartition('__')[2]}: {one_line(reason)}")
+        return deny(reason)
+
+    def _name_of(self, tool_input: dict[str, Any]) -> str | None:
+        return self._job.workspace.name_of(str(tool_input.get("file_path", "")))
+
+    def _check_repeat(self, name: str, tool_input: dict[str, Any]) -> HookJSONOutput | None:
+        """The same call on the same version of the files gives the same answer."""
+        key = (name, json.dumps(tool_input, sort_keys=True), self._job.workspace.state())
+        self._calls[key] += 1
+        if self._calls[key] <= 2:  # twice is fine: the first answer may be far back by now
+            return None
+        self._refused_repeats += 1
+        if self._refused_repeats >= self._max_tries:
+            self._job.say("stopped: the agent keeps repeating itself")
+            # "continue" ends the run, but this one call would still go ahead without the denial.
+            return {
+                "continue_": False,
+                "stopReason": "the agent keeps repeating itself",
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": "Stop here.",
+                },
+            }
+        return self._refuse(
+            name,
+            "You made this exact call twice, and no file has changed since. The answer would be "
+            "the same. Use it, try something else, or report blocked.",
+        )
+
+    def _check_edit(self, tool_input: dict[str, Any]) -> HookJSONOutput:
+        """Work out what the file would say, and judge that instead of the call."""
+        name = self._name_of(tool_input)
+        assert name is not None
+        workspace, files = self._job.workspace, self._job.workspace.files()
+        old, new = str(tool_input.get("old_string", "")), str(tool_input.get("new_string", ""))
+        before = files[name].decode("utf-8", errors="replace")
+        count = before.count(old) if old else 0
+        if count == 0:
+            return self._refuse("Edit", f"old_string must match text in {name} exactly")
+        if count > 1 and not tool_input.get("replace_all"):
+            return self._refuse("Edit", "old_string matches more than once")
+        after = before.replace(old, new)
+        start = workspace.start[name].decode("utf-8", errors="replace")
+        problem = change_problem(self._job.brief, name, start, after)
+        if problem and Guard.BRIEF in self._active:
+            return self._refuse("Edit", problem)
+        if Guard.REPEATS in self._active:
+            state = workspace.state(files | {name: after.encode()})
+            if self._job.tests.get(state) is False:
+                return self._refuse(
+                    "Edit", "that goes back to a version whose tests already failed"
+                )
+        return {}
+
+    def _check_report(self, tool_input: dict[str, Any]) -> HookJSONOutput:
+        try:
+            report = Report.model_validate(tool_input)
+        except ValidationError as exc:
+            return self._refuse("report", explain(exc))
+        problem = report_problem(self._job, report) if Guard.RECORD in self._active else None
+        if problem:
+            return self._refuse("report", problem)
+        self._has_report = True
+        return {}
+
+    # --- the reviewer ---------------------------------------------------------------------
+
+    def _open_review(self) -> HookJSONOutput:
+        """Replace whatever the agent wrote about its own work with the facts."""
+        job, state = self._job, self._job.workspace.state()
+        if items := job.before_review():
+            return self._refuse("Agent", "Not ready for review:\n- " + "\n- ".join(items))
+        if state in job.reviews:
+            return self._refuse("Agent", "This version was reviewed already. Change it first.")
+        if len(job.reviews) >= self._max_tries:
+            return self._refuse("Agent", "No more reviews. Report blocked: review_rejected.")
+        self.review_state = state
+        self._seen_by_reviewer = set()
+        task = {
+            "request": [goal.model_dump() for goal in job.brief.goals],
+            "changed_files": list(job.workspace.changed()),
+            "diff": job.workspace.diff(),
+        }
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow",
+                "updatedInput": {
+                    "description": "review the change",
+                    "subagent_type": REVIEWER,
+                    "prompt": json.dumps(task),
+                },
+            }
+        }
+
+    def _check_verdict(self, tool_input: dict[str, Any]) -> HookJSONOutput:
+        """An approval counts only from a reviewer that opened what it approves."""
+        try:
+            Verdict.model_validate(tool_input)
+        except ValidationError as exc:
+            return self._refuse("verdict", explain(exc))
+        unread = self._job.workspace.changed().keys() - self._seen_by_reviewer
+        if unread:
+            return self._refuse("verdict", f"Read these files first: {', '.join(sorted(unread))}")
+        return {}
+
+    async def after_read(
+        self, data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        """``PostToolUse`` runs only for calls that worked, so this is what was really read."""
+        assert data["hook_event_name"] == "PostToolUse"
+        name = self._name_of(data["tool_input"])
+        if data.get("agent_type") == REVIEWER and name is not None:
+            self._seen_by_reviewer.add(name)
+        return {}
+
+    async def after_review(
+        self, data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        """The agent reads the verdict on record, not the reviewer's closing words."""
+        assert data["hook_event_name"] == "PostToolUse"
+        verdict = self._job.reviews.get(self.review_state or "")
+        text = verdict.model_dump_json() if verdict else "The reviewer gave no verdict."
+        output = {**data["tool_response"], "content": [{"type": "text", "text": text}]}
+        return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "updatedToolOutput": output}}
+
+    # --- stopping -------------------------------------------------------------------------
+
+    async def before_stop(
+        self, data: HookInput, tool_use_id: str | None, context: HookContext
+    ) -> HookJSONOutput:
+        """The agent wants to end in plain text, without handing in a report."""
+        if self._has_report or Guard.FINISH not in self._active:
+            return {}
+        if self._reminders >= self._max_tries:  # our own limit, before the CLI's
+            return {}
+        self._reminders += 1
+        items = self._job.open_items() or ["hand in the report"]
+        self._job.say(f"sent back: {len(items)} item(s) still open")
+        return {
+            "decision": "block",
+            "reason": "You stopped without a report. Still open:\n- " + "\n- ".join(items),
+        }
+
+    def hooks(self) -> dict[HookEvent, list[HookMatcher]]:
+        return {
+            # If this hook itself fails, the call is refused instead of let through.
+            "PreToolUse": [HookMatcher(hooks=[self.before_tool], on_failure="block")],
+            "PostToolUse": [
+                HookMatcher(matcher="Read", hooks=[self.after_read]),
+                HookMatcher(matcher="Agent", hooks=[self.after_review], on_failure="block"),
+            ],
+            "Stop": [HookMatcher(hooks=[self.before_stop])],
+        }
