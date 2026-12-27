@@ -1,0 +1,1 @@
+{"messages": [{"role": "user", "content": "Upgrade these pins:\n[\n {\n  \"package\": \"requests\",\n  \"version\": \"2.34.2\"\n },\n {\n  \"package\": \"jinja2\",\n  \"version\": \"3.1.6\"\n }\n]\nThe project's files:\n[\n \"order_emails.py\",\n \"pyproject.toml\",\n \"tests/test_order_emails.py\"\n]"}]}
