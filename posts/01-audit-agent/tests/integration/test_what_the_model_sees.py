@@ -16,7 +16,7 @@ from dep_doctor.options import build_options
 from dep_doctor.prompts import AUDIT_PROMPT
 from dep_doctor.runner import SdkRunner
 from tests.fakes import FAKE_KEY, FakeIndex, make_settings
-from tests.scripted_api import ScriptedApi, say
+from tests.scripted_api import Block, ScriptedApi, call, say
 
 pytestmark = pytest.mark.anyio
 
@@ -30,12 +30,19 @@ def folder(tmp_path: Path) -> Path:
     return folder
 
 
-async def request_text(prompt: str, folder: Path, config_dir: Path, **overrides: Any) -> str:
+async def request_text(
+    prompt: str,
+    folder: Path,
+    config_dir: Path,
+    first_call: Block | None = None,
+    **overrides: Any,
+) -> str:
     """Run one audit with our real options; return everything the model was sent."""
     options = build_options(make_settings(), folder, StaticKeyProvider(FAKE_KEY), FakeIndex())
     # The scripted model answers in plain text, so leave the report format out.
     options = dataclasses.replace(options, output_format=None, **overrides)
-    with ScriptedApi([[say("done")]]) as api:
+    turns = [[say("done")]] if first_call is None else [[first_call], [say("done")]]
+    with ScriptedApi(turns) as api:
         env = {
             **options.env,
             "ANTHROPIC_BASE_URL": api.url,
@@ -81,3 +88,19 @@ async def test_the_users_own_claude_config_stays_out(folder: Path, tmp_path: Pat
     sent = await request_text(AUDIT_PROMPT, folder, config, env=memory_on)
     assert "note-from-user-claude-md" not in sent
     assert "note-from-auto-memory" in sent
+
+
+@pytest.mark.parametrize("path", ["~", " ~", " {outside}", "\ufeff{outside}"])
+async def test_glob_cannot_list_a_folder_outside_the_project(
+    folder: Path, tmp_path: Path, path: str
+) -> None:
+    """The CLI trims the path and expands "~" after the hook has seen the raw text."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "private-file-name.txt").write_text("")
+    glob = call("Glob", pattern="*.txt", path=path.format(outside=outside))
+    env = {"ANTHROPIC_API_KEY": FAKE_KEY.get_secret_value(), "HOME": str(outside)}
+
+    sent = await request_text(AUDIT_PROMPT, folder, tmp_path / "config", glob, env=env)
+    assert "private-file-name" not in sent
+    assert "is outside the project" in sent
