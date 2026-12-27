@@ -49,6 +49,9 @@ def build_options(
         # "/clear" is a command.
         verbatim_prompts=True,
         include_partial_messages=True,  # text as it is written
+        # The SDK's default is 1 MiB for one message from the CLI. Reading a few ordinary
+        # files side by side is more than that, and then the run crashes.
+        max_buffer_size=32 * 1024 * 1024,
         # Nothing from the machine this runs on.
         setting_sources=[],
         strict_mcp_config=True,

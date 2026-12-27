@@ -6,13 +6,15 @@ import dataclasses
 import shutil
 import sqlite3
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import anyio
 import pytest
 
 from dep_doctor.api import Parts
 from dep_doctor.database import Database
+from dep_doctor.models import UserId
+from dep_doctor.transcripts import SqliteTranscripts
 from tests.fakes import BrokenDisk
 from tests.integration.conftest import Start
 from tests.scripted_api import Block, Body, call, say, tool_results, user_texts, write_slowly
@@ -72,15 +74,34 @@ async def test_somebody_elses_conversation_looks_like_none_at_all(start: Start) 
         assert len(service.api.requests) == 1  # no agent was started for Bob
 
 
-async def test_the_store_and_the_empty_folder_hold_without_the_first_check(start: Start) -> None:
-    """Suppose a bug let Bob claim Alice's id. Two more walls are left."""
+class SaysYes(SqliteTranscripts):
+    """Claims that every conversation can be resumed."""
+
+    async def has(self, user: UserId, session_id: UUID) -> bool:
+        return True
+
+
+@pytest.mark.parametrize("has_two_bugs", [False, True])
+async def test_two_more_walls_when_the_first_check_fails(start: Start, has_two_bugs: bool) -> None:
+    """Suppose a bug let Bob claim Alice's id. The store still gives him nothing.
+
+    With a second bug he resumes her session anyway. The SDK then looks on the disk, and
+    finds an empty folder.
+    """
     async with start() as service:
         shop = await service.alice.start("shop")
         await service.alice.answer(shop, "ALICE-SECRET")
         with sqlite3.connect(service.root / "service.db") as connection:
             connection.execute("UPDATE conversations SET owner = 'bob', project = 'blog'")
-        assert await service.bob.answer(shop, "what did we say?") == "what did we say?"
-        assert "ALICE-SECRET" not in str(service.api.requests[-1])
+
+    def change(parts: Parts) -> Parts:
+        liar = SaysYes(Database(service.root / "service.db"))
+        return dataclasses.replace(parts, transcripts=liar) if has_two_bugs else parts
+
+    async with start(change=change) as service:
+        reply = await service.bob.ask(shop, "what did we say?")
+        assert reply.status_code == (502 if has_two_bugs else 200)
+        assert "ALICE-SECRET" not in reply.text + str(service.api.requests)
 
 
 async def test_a_project_of_another_user_cannot_be_named(start: Start) -> None:

@@ -59,7 +59,7 @@ Three checks stand between one user and another's conversation:
 |---|---|---|
 | The conversation has this owner | `_find()` (`src/dep_doctor/register.py::39`) | anybody with the id could read on |
 | The store only sees this owner's rows | `SqliteSessionStore` (`src/dep_doctor/transcripts.py::16`) | a bug in the first check would be enough |
-| The run's config folder is new and empty | `build_options()` (`src/dep_doctor/options.py::61`) | the SDK falls back to transcripts on disk when the store has none |
+| The run's config folder is new and empty | `build_options()` (`src/dep_doctor/options.py::64`) | the SDK falls back to transcripts on disk when the store has none |
 
 Somebody else's conversation and one that doesn't exist get the same 404.
 
@@ -69,7 +69,7 @@ Somebody else's conversation and one that doesn't exist get the same 404.
 
 ## 4. The claim
 
-`SqliteRegister.claim()` (`src/dep_doctor/register.py::72`) checks everything and inserts the turn in one `BEGIN IMMEDIATE` transaction (`src/dep_doctor/database.py::65`). Two claims can't both see a free conversation, whether they come from one process or several.
+`SqliteRegister.claim()` (`src/dep_doctor/register.py::72`) checks everything and inserts the turn in one `BEGIN IMMEDIATE` transaction (`src/dep_doctor/database.py::64`). Two claims can't both see a free conversation, whether they come from one process or several.
 
 | Order | Question | Refusal | Status |
 |---|---|---|---|
@@ -83,13 +83,13 @@ The row reserves the full budget of one message. `settle()` (`src/dep_doctor/reg
 
 ## 5. Transcripts
 
-The conversation id is also the SDK's session id, chosen by us before the first run. `SqliteTranscripts.has()` (`src/dep_doctor/transcripts.py::71`) decides between `session_id=` for a first message and `resume=` for a follow-up.
+The conversation id is also the SDK's session id, chosen by us before the first run. `SqliteTranscripts.has()` (`src/dep_doctor/transcripts.py::77`) decides between `session_id=` for a first message and `resume=` for a follow-up.
 
-`append()` (`src/dep_doctor/transcripts.py::30`) stores entries as they come and drops repeats by `uuid`. `load()` (`src/dep_doctor/transcripts.py::41`) returns them in order. Both pass the SDK's own conformance checks. The CLI's copy on disk goes away with the run's config folder.
+`append()` (`src/dep_doctor/transcripts.py::30`) stores entries as they come, drops repeats by `uuid`, and leaves out one kind of entry (see [section 6](#6-how-a-run-ends)). `load()` (`src/dep_doctor/transcripts.py::47`) returns them in order. Both pass the SDK's own conformance checks. The CLI's copy on disk goes away with the run's config folder.
 
-With the SDK's default `session_store_flush="batched"`, a turn is saved when it ends. A `kill -9` in the middle leaves nothing of it. If saving fails, the SDK sends a `MirrorErrorMessage` and carries on; the answer then has `is_saved: false` (`src/dep_doctor/turns.py::79`).
+With the SDK's default `session_store_flush="batched"`, a turn is saved when it ends. A `kill -9` in the middle leaves nothing of it, unless the turn had already grown past 500 entries or 1 MiB, when the SDK saves early. If saving fails, the SDK sends a `MirrorErrorMessage` and carries on; the answer then has `is_saved: false` (`src/dep_doctor/turns.py::79`).
 
-The key includes the project's folder. Move `workspaces_dir`, and old conversations are no longer found.
+The key includes the project's folder. Move `workspaces_dir`, and every message to an old conversation ends as `crashed`, because the SDK no longer finds the transcript.
 
 ## 6. How a run ends
 
@@ -106,20 +106,20 @@ The key includes the project's folder. Move `workspaces_dir`, and old conversati
 
 `_stop()` (`src/dep_doctor/turns.py::225`) interrupts and reads at the same time. The reply to an interrupt waits behind the messages already in the SDK's buffer, so `interrupt()` alone hangs when that buffer is full.
 
-A run that is stopped is stopped by the task that owns it, under a shield (`src/dep_doctor/turns.py::228`). FastAPI leaves the dependency when the response is over or its reader is gone, and that cancels the task. Code in the endpoint's own `finally` would not always run: a generator that waits for a slow reader is dropped without an exception.
+A run that is stopped is stopped by the task that owns it, under a shield (`src/dep_doctor/turns.py::228`). FastAPI leaves the dependency when the response is over or its reader is gone, and that cancels the task. Code in the endpoint's own `finally` would not do: a generator that waits for a slow reader only hears about the end when Python cleans it up, some time later.
 
-On SIGTERM, uvicorn cancels open requests and doesn't wait for them to clean up. The lifespan's shutdown does (`src/dep_doctor/api.py::108`).
+On SIGTERM, uvicorn waits up to `timeout_graceful_shutdown` (`src/dep_doctor/server.py::34`), then cancels open requests and doesn't wait for them to clean up. The lifespan's shutdown does (`src/dep_doctor/api.py::108`).
 
-The cost comes from `ResultMessage.total_cost_usd`. For a `ClaudeSDKClient` with a store that is closed at its first result, it covers this message. For a resumed `query()` that is read to the end, it covers the whole conversation. `test_what_the_reported_cost_covers_depends_on_how_the_run_ends` pins both down.
+The cost comes from `ResultMessage.total_cost_usd`. A resumed run adds its own cost to the total it finds in the transcript, in an entry of type `cost-state`. The CLI writes that entry when it exits, so whether it reaches a store depends on how the run ended. Our store never keeps it (`src/dep_doctor/transcripts.py::37`), so the reported cost always covers this message alone.
 
 ## 7. What the agent can reach
 
-One `PreToolUse` hook decides on every tool call (`src/dep_doctor/permissions.py::54`): `Read` and `Glob` inside this user's project, the two look-ups, nothing else. If the hook crashes, the call is blocked.
+One `PreToolUse` hook decides on every tool call (`src/dep_doctor/permissions.py::56`): `Read` and `Glob` inside this user's project, the two look-ups, nothing else. If the hook crashes, the call is blocked.
 
 - Links are followed before the check, so a link to another user's folder is outside, and a link to `.env` is a secret (`src/dep_doctor/permissions.py::24`).
-- `~` and spaces around a path are refused, because Claude Code expands and trims them after the hook has seen the raw text.
+- `~` and spaces around a path are refused, because for `Glob` Claude Code expands and trims them after the hook has seen the raw text.
 - `verbatim_prompts=True` (`src/dep_doctor/options.py::50`): without it, `@/path/to/file` in a user's message is replaced by that file, past every hook, and `/clear` is a command.
-- `setting_sources=[]` and `strict_mcp_config=True` (`src/dep_doctor/options.py::53`): a project's own `CLAUDE.md`, `.claude/settings.json` and `.mcp.json` are ignored. They could start programs on the server.
+- `setting_sources=[]` and `strict_mcp_config=True` (`src/dep_doctor/options.py::56`): a project's own `CLAUDE.md`, `.claude/settings.json` and `.mcp.json` are ignored. They could start programs on the server.
 - The system prompt isn't snapshotted (`src/dep_doctor/options.py::36`), so a fix to the instructions reaches conversations that started before it.
 
 A file in the project can still talk the agent into a wrong answer. It can only do so in its owner's conversation and with its owner's budget.
@@ -148,7 +148,7 @@ A file in the project can still talk the agent into a wrong answer. It can only 
 
 ## 10. Testing seams
 
-- `Login` (`src/dep_doctor/login.py::14`), `Register` (`src/dep_doctor/register.py::21`), `Transcripts` (`src/dep_doctor/transcripts.py::53`), `PackageIndex` (`src/dep_doctor/pypi.py::20`), `VulnerabilityDB` (`src/dep_doctor/osv.py::25`), `Agent` (`src/dep_doctor/turns.py::52`) and `ApiKeyProvider` (`src/dep_doctor/keys.py::16`) are Protocols.
+- `Login` (`src/dep_doctor/login.py::14`), `Register` (`src/dep_doctor/register.py::21`), `Transcripts` (`src/dep_doctor/transcripts.py::59`), `PackageIndex` (`src/dep_doctor/pypi.py::20`), `VulnerabilityDB` (`src/dep_doctor/osv.py::25`), `Agent` (`src/dep_doctor/turns.py::52`) and `ApiKeyProvider` (`src/dep_doctor/keys.py::16`) are Protocols.
 - `tests/integration/conftest.py` starts the service behind a real uvicorn. The only change is the environment of the CLI, which points at `tests/scripted_api.py`.
 - `test_sigterm_settles_open_turns` runs the server in a process of its own, because the signal ends that process.
 - `tests/integration/test_sdk_facts.py` tests the SDK, not this code. Run it first after raising a pin.

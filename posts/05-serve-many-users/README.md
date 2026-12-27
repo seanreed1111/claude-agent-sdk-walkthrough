@@ -6,7 +6,7 @@
 
 An AI agent on your laptop has one user: you. Put the same agent behind a web address and new problems appear that a demo never shows. One customer's conversation can turn up in another's. Two quick messages can overwrite each other. A restart can wipe out every conversation, and one enthusiastic user can spend everybody's budget.
 
-This example builds the service step by step and closes each of those gaps with ordinary code: every conversation belongs to one user, answers one message at a time, is saved in a database, stops when its reader leaves, and has a spending limit. A test proves each of them, without calling a paid model.
+This example builds the service step by step and closes each of those gaps with ordinary code: every conversation belongs to one user, answers one message at a time, is saved in a database, and has a spending limit. An answer that is being streamed stops when its reader leaves. A test proves each of them, without calling a paid model.
 
 This folder is the code behind the fifth post in the series. The [repository's README](../../README.md) lists the others.
 
@@ -14,7 +14,7 @@ This folder is the code behind the fifth post in the series. The [repository's R
 
 | Technology | Version | Why |
 |---|---|---|
-| Python | 3.12+ | Type parameters and `match`; tested on 3.12, 3.13 and 3.14 |
+| Python | 3.12+ | Type parameters and type aliases; tested on 3.12, 3.13 and 3.14 |
 | [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/) | 0.2.200 | Runs the agent, its sessions and its hooks; bundles the Claude Code CLI 2.1.353 |
 | FastAPI | 0.168.5 | The web API, with server-sent events and dependencies that clean up after themselves |
 | uvicorn | 0.58.0 | The web server |
@@ -94,10 +94,11 @@ curl -sN localhost:8000/conversations/$ID/messages/stream -H "authorization: Bea
   -H 'content-type: application/json' -d '{"text": "How do I fix it?"}'
 ```
 
-`http://localhost:8000/docs` shows every route, reply and error. Several server processes can share the database on one machine:
+`http://localhost:8000/docs` shows every route, reply and error. Several server processes can share the database on one machine. Started this way, uvicorn takes its address and its shutdown limit from the command line, and without that limit it waits for open streams for ever:
 
 ```bash
-uv run uvicorn --factory dep_doctor.server:app --workers 2
+uv run uvicorn --factory dep_doctor.server:app --workers 2 \
+  --port 8000 --timeout-graceful-shutdown 10
 ```
 
 ## Testing

@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import json
 import signal
+import socket
 import subprocess
 import sys
 from collections.abc import AsyncIterator
@@ -110,7 +111,10 @@ async def test_a_reader_who_never_reads_holds_nothing_up(start: Start) -> None:
             f"Authorization: Bearer {TOKENS['alice']}\r\nContent-Type: application/json\r\n"
             f"Content-Length: {len(body)}\r\n\r\n"
         )
-        _, writer = await asyncio.open_connection(url.host, url.port, limit=1024)
+        connection = socket.socket()
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        connection.connect((url.host, url.port))
+        _, writer = await asyncio.open_connection(sock=connection, limit=1024)
         writer.write(head.encode() + body)
         [turn] = await service.settled()
         assert turn["outcome"] == "answered"

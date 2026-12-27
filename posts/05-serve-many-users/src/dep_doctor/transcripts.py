@@ -29,7 +29,13 @@ class SqliteSessionStore:
 
     async def append(self, key: SessionKey, entries: list[SessionStoreEntry]) -> None:
         # The SDK repeats a batch that failed. The unique index drops what is there already.
-        rows = [(*self._where(key), entry.get("uuid"), json.dumps(entry)) for entry in entries]
+        rows = [
+            (*self._where(key), entry.get("uuid"), json.dumps(entry))
+            for entry in entries
+            # The conversation's running total. A run that finds one adds its own cost to it,
+            # and the ledger would then charge the user for old messages again.
+            if entry["type"] != "cost-state"
+        ]
         await self._database.run(
             lambda connection: connection.executemany(
                 "INSERT INTO transcript (owner, session_id, project_key, subpath, uuid, entry)"

@@ -56,7 +56,10 @@ def test_what_it_may_do(project: Path) -> None:
                 "a\0b",
             )
         ),
-        *(("Glob", {"pattern": "*", "path": path}) for path in ("~", " /etc", "/etc", "..", "bob")),
+        *(
+            ("Glob", {"pattern": "*", "path": path})
+            for path in ("~", " /etc", "\ufeff/etc", "/etc", "..", "bob")
+        ),
         *(("Glob", {"pattern": pattern}) for pattern in ("/etc/*", " ~/*", "a/../../*", " /etc/*")),
     ],
 )

@@ -50,3 +50,10 @@ async def test_bookkeeping_alone_is_nothing_to_resume(tmp_path: Path) -> None:
     key: SessionKey = {"project_key": "p", "session_id": str(session)}
     await transcripts.for_user("alice").append(key, [{"type": "queue-operation"}])
     assert not await transcripts.has("alice", session)
+
+
+async def test_the_running_total_is_not_kept(tmp_path: Path) -> None:
+    store = SqliteTranscripts(Database(tmp_path / "test.db")).for_user("alice")
+    key: SessionKey = {"project_key": "p", "session_id": "s"}
+    await store.append(key, [{"type": "user", "uuid": "1"}, {"type": "cost-state"}])
+    assert await store.load(key) == [{"type": "user", "uuid": "1"}]

@@ -50,7 +50,6 @@ class Database:
     def __init__(self, path: Path) -> None:
         self._path = path
         with closing(self._connect()) as connection:
-            connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript(SCHEMA)
 
     def _connect(self) -> sqlite3.Connection:

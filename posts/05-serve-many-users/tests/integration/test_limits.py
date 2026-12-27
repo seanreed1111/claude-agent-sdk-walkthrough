@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Any
 
 import anyio
 import pytest
+from claude_agent_sdk import SessionKey, project_key_for_directory
 
 from tests.integration.conftest import Start
 from tests.scripted_api import Block, Body, call, say, user_texts, write_slowly
@@ -37,6 +39,33 @@ async def test_the_bill_counts_each_message_once(start: Start) -> None:
         assert costs[0] > 0
         assert costs == pytest.approx([costs[0]] * 3)
         assert [turn["cost_usd"] for turn in service.turns()] == costs
+
+
+async def test_a_saved_total_does_not_charge_old_messages_again(start: Start) -> None:
+    """Ctrl-C reaches the CLI too. It then saves the conversation's total on its way out."""
+    async with start() as service:
+        shop = await service.alice.start("shop")
+        first = (await service.alice.ask(shop, "hi")).json()["cost_usd"]
+        store = service.parts.transcripts.for_user("alice")
+        folder = service.root / "workspaces" / "alice" / "shop"
+        key: SessionKey = {"project_key": project_key_for_directory(folder), "session_id": shop}
+        total: Any = {  # as the CLI writes it
+            "type": "cost-state",
+            "sessionId": shop,
+            "totalCostUSD": 0.2,
+            "totalAPIDuration": 5,
+            "totalAPIDurationWithoutRetries": 4,
+            "totalToolDuration": 0,
+            "totalLinesAdded": 0,
+            "totalLinesRemoved": 0,
+            "totalDuration": 103,
+            "startTime": 1,
+            "modelUsage": {},
+            "hasUnknownModelCost": False,
+        }
+        await store.append(key, [total])
+        second = (await service.alice.ask(shop, "hi")).json()["cost_usd"]
+        assert second == pytest.approx(first)
 
 
 async def test_a_daily_limit_covers_all_conversations_of_one_user(start: Start) -> None:

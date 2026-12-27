@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import shutil
+import socket
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -34,7 +35,10 @@ async def serve(app: FastAPI) -> AsyncIterator[str]:
         group.start_soon(server.serve)
         while not server.started:  # noqa: ASYNC110 (uvicorn has no event for it)
             await anyio.sleep(0.01)
-        port = server.servers[0].sockets[0].getsockname()[1]
+        listener = server.servers[0].sockets[0]
+        # Small buffers, so a client that doesn't read is felt after a few kilobytes.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        port = listener.getsockname()[1]
         try:
             yield f"http://127.0.0.1:{port}"
         finally:

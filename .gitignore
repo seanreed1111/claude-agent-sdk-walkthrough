@@ -23,8 +23,7 @@ htmlcov/
 # Beads / Dolt files (added by bd init)
 .dolt/
 *.db
-*.db-wal
-*.db-shm
+*.db-journal
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*

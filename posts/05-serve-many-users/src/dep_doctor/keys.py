@@ -1,6 +1,6 @@
 """Where the Claude API key comes from.
 
-The agent never reads the key from the environment itself. It asks an
+The server never reads the key from the environment itself. It asks an
 ``ApiKeyProvider``, so you can plug in a keyring, a secret manager, or a test fake.
 """
 
@@ -14,7 +14,7 @@ from dep_doctor.config import Settings
 
 
 class ApiKeyProvider(Protocol):
-    """Supplies the Claude API key, or ``None`` to fall back to the CLI's own login."""
+    """Supplies the Claude API key. With ``None``, the server doesn't start."""
 
     def api_key(self) -> SecretStr | None: ...
 

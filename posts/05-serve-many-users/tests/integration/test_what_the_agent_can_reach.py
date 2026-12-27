@@ -54,6 +54,28 @@ async def test_the_tools_stay_inside_the_project(start: Start) -> None:
         assert all(any(reason in result for reason in reasons) for result in results), results
 
 
+async def test_a_few_ordinary_files_at_once(start: Start) -> None:
+    """More than the SDK's default limit of 1 MiB for one message."""
+    async with start() as service:
+        folder = service.root / "workspaces" / "alice" / "shop"
+        names = [f"big{number}.txt" for number in range(20)]
+        for name in names:
+            (folder / name).write_text(
+                "some more words in quite a long line of ordinary text\n" * 1400
+            )
+
+        def model(body: Body) -> list[Block]:
+            results = tool_results(body)
+            return (
+                [say(str(len(results)))]
+                if results
+                else [call("Read", file_path=name) for name in names]
+            )
+
+        service.api.model = model
+        assert await service.alice.answer(await service.alice.start("shop"), "read") == "20"
+
+
 async def test_tools_it_does_not_have(start: Start) -> None:
     def model(body: Body) -> list[Block]:
         if tool_results(body):

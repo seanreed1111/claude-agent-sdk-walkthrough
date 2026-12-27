@@ -22,9 +22,11 @@ SECRET_PATTERNS = (".env", ".env.*", "*.env")
 
 
 def _path_problem(project_dir: Path, candidate: str) -> str | None:
-    # Claude Code expands "~" and trims spaces after this check has seen the raw text, so
-    # "~" would look like a file in the project and then list the server's home folder.
-    if candidate != candidate.strip() or candidate.startswith("~") or "\0" in candidate:
+    # For Glob, Claude Code expands "~" and trims spaces after this check has seen the raw
+    # text. So "~" would look like a folder in the project and then list the server's home.
+    # JavaScript also trims \ufeff, which Python's strip() leaves alone.
+    is_trimmed = candidate == candidate.strip().strip("\ufeff")
+    if not is_trimmed or candidate.startswith("~") or "\0" in candidate:
         return f"{candidate!r} is not a plain path"
     root = project_dir.resolve()
     path = Path(candidate)
