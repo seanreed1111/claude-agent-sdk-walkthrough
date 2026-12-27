@@ -42,6 +42,11 @@ def project(tmp_path: Path) -> Path:
         ("Glob", {"pattern": "../*"}, False),
         ("Glob", {"pattern": "/etc/*"}, False),
         ("Glob", {"pattern": "*", "path": "/"}, False),
+        ("Glob", {"pattern": "*", "path": "~"}, False),  # the CLI makes this the home folder
+        ("Glob", {"pattern": "*", "path": "~/src"}, False),
+        ("Glob", {"pattern": "*", "path": " /etc"}, False),  # the CLI trims the space
+        ("Glob", {"pattern": "*", "path": "\ufeff/etc"}, False),
+        ("Read", {"file_path": "~/.ssh/config"}, False),
         ("Bash", {"command": "cat .env"}, False),
         ("Write", {"file_path": "x.py", "content": ""}, False),
     ],
