@@ -10,6 +10,7 @@ from dep_doctor.checks import CheckResult
 from dep_doctor.failures import RULES
 from runlog.events import Finding, RunEnded, ToolFinished, ToolRefused
 from runlog.rules import find
+from runlog.show import timeline
 from tests import scripts
 from tests.fakes import FakePerson, ScriptedModels
 from tests.harness import FixHarness
@@ -31,6 +32,8 @@ async def test_each_failure_shows_and_at_which_level(harness: FixHarness, name: 
     _, log = await record(harness, name)
     events, (code, level) = log.events(), EXPECTED[name]
     assert codes(events) == {code} | SIDE_FINDINGS.get(name, set())
+    cited = {seq for e in events if isinstance(e, Finding) for seq in e.evidence}
+    assert cited <= {int(line[:4]) for line in timeline(events)}  # ``runs show`` names each step
     shown = {at: code in {f.code for f in find(cut(events, at), RULES)} for at in Level}
     assert shown == {at: at >= level for at in Level}
 

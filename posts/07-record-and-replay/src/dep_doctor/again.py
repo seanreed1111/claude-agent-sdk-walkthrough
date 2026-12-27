@@ -68,7 +68,7 @@ def read_in(log: FolderRunLog, redactor: Redactor) -> None:
 
 
 def close_dead_runs(runs: Path, redactor: Redactor) -> dict[str, tuple[str | None, Finding]]:
-    """Finish the records of runs that were killed, since they couldn't do it themselves.
+    """Finish the records of runs whose program was killed or cancelled, or broke by itself.
 
     Returns the session and the finding of each. The session is what the SDK can resume.
     """
@@ -85,7 +85,7 @@ def close_dead_runs(runs: Path, redactor: Redactor) -> dict[str, tuple[str | Non
             continue
         ingest(log, redactor)
         log.drop_cut_line()
-        cut = finding("RUN_CUT_OFF", None, "the program was killed during this run", events[-1])
+        cut = finding("RUN_CUT_OFF", None, "the program ended before the run did", events[-1])
         cut = cut.model_copy(update={"seq": events[-1].seq + 1, "agent": None})
         log.append(cut)
         sessions = [e.session_id for e in events if isinstance(e, Checkpoint)]

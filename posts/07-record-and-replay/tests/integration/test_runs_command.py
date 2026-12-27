@@ -27,7 +27,7 @@ async def test_show_check_and_replay(harness: FixHarness) -> None:
         return code, "\n".join(lines)
 
     code, text = await run("show")
-    assert code == 0 and "!! STALE_CHECK (FM-3.3)" in text and "files are now" in text
+    assert code == 0 and "!! STALE_CHECK (FM-3.3)" in text and "Files are now" in text
     code, text = await run("check")
     assert code == 1 and text.startswith("STALE_CHECK: ")
     code, text = await run("replay")

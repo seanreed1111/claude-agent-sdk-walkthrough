@@ -84,7 +84,7 @@ GENERIC_PROBLEMS: Mapping[str, Problem] = {
     ),
     "RUN_CUT_OFF": Problem(
         category="program",
-        hint="The program was killed. Look for a time limit or a lack of memory, then start again.",
+        hint="It was killed or cancelled, or it broke. See its own output, then start again.",
         is_retryable=True,
     ),
     "RUN_CRASHED": Problem(

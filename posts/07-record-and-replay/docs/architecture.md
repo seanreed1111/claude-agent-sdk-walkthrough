@@ -166,7 +166,7 @@ A rule is a function from events to findings (`src/runlog/rules.py::17`). The sa
 
 A finding becomes an error line through a table that says what to do about it (`src/dep_doctor/failures.py::107`, `src/runlog/errors.py::97`). `tests/integration/test_findings.py` shows for each failure how much the record has to know before a rule can see it.
 
-A program that is killed can't report itself. The next recorded run closes its record and writes `RUN_CUT_OFF` (`src/dep_doctor/again.py::70`).
+A program that is killed can't report itself. The next recorded run closes its record and writes `RUN_CUT_OFF`, also for a cancelled run (`src/dep_doctor/again.py::70`).
 
 ## 12. Playing a run again
 

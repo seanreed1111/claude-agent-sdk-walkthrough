@@ -41,7 +41,7 @@ def _line(event: AnyEvent, folder: str) -> str | None:
         case ToolRejected():
             return f"{event.tool}: turned down by the CLI: {_short(event.reason)}"
         case ToolFinished():
-            return None  # said by the files' new version, or by a fact
+            return f"  {event.tool} is done"
         case ToolFailed():
             return f"  {event.tool} failed: {_short(event.error)}"
         case AgentStarted():
@@ -67,17 +67,20 @@ def _line(event: AnyEvent, folder: str) -> str | None:
 
 
 def timeline(events: Sequence[AnyEvent]) -> Iterator[str]:
+    """One line per step. A finished call gets one if it changed files or a finding rests on it."""
     folder = next((e.folder for e in events if isinstance(e, RunStarted)), "\0")
+    cited = {seq for e in events if isinstance(e, Finding) for seq in e.evidence}
     version = ""
     for event in events:
         line = _line(event, folder)
+        now = getattr(event, "version", None) or version
+        if version and now != version:
+            line = f"{line}. Files are now {now}"
+        elif isinstance(event, ToolFinished) and event.seq not in cited:
+            line = None
+        version = now
         if line is not None:
             indent = "    " if event.agent else ""
             yield f"{event.seq:>4}  {indent}{line}"
-        now = getattr(event, "version", None)
-        if now and now != version:
-            if version:
-                yield f"{'':>4}  files are now {now}"
-            version = now
     if not any(isinstance(event, RunEnded) for event in events):
         yield "      the record stops here: the program was cut off"
