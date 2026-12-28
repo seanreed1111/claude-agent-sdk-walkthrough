@@ -22,6 +22,8 @@ def project(tmp_path: Path) -> Path:
     (root / ".env").write_text("TOKEN=FAKEFAKEFAKE\n")
     (tmp_path / "outside.txt").write_text("not yours\n")
     (root / "escape").symlink_to(tmp_path / "outside.txt")
+    (root / "notes.txt").symlink_to(root / ".env")
+    (root / "manifest").symlink_to(root / "pyproject.toml")
     return root
 
 
@@ -35,6 +37,8 @@ def project(tmp_path: Path) -> Path:
         ("Read", {"file_path": "prod.env"}, False),
         ("Read", {"file_path": "../outside.txt"}, False),
         ("Read", {"file_path": "escape"}, False),  # symlink pointing out
+        ("Read", {"file_path": "notes.txt"}, False),  # symlink to .env
+        ("Read", {"file_path": "manifest"}, True),  # symlink to pyproject.toml
         ("Read", {"file_path": "/etc/passwd"}, False),
         ("Read", {}, False),
         ("Glob", {"pattern": "**/pyproject.toml"}, True),
