@@ -102,3 +102,13 @@ async def test_glob_cannot_list_a_folder_outside_the_project(
     sent = json.dumps(run.api.requests)
     assert "private-file-name" not in sent
     assert "is outside the project" in sent
+
+
+async def test_a_link_to_the_env_file_is_not_read(harness: FixHarness) -> None:
+    (harness.project / ".env").write_text("TOKEN=FAKEFAKEFAKE-from-dotenv\n")
+    (harness.project / "notes.txt").symlink_to(harness.project / ".env")
+    read = call("Read", file_path=str(harness.project / "notes.txt"))
+    run = await harness.run([[read], [say("Nothing there.")]])
+    sent = json.dumps(run.api.requests)
+    assert "from-dotenv" not in sent
+    assert "notes.txt may hold secrets" in sent

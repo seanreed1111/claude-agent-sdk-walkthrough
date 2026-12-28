@@ -104,3 +104,31 @@ async def test_glob_cannot_list_a_folder_outside_the_project(
     sent = await request_text(AUDIT_PROMPT, folder, tmp_path / "config", glob, env=env)
     assert "private-file-name" not in sent
     assert "is outside the project" in sent
+
+
+@pytest.mark.parametrize(
+    ("name", "tool_input"),
+    [
+        ("Read", {"file_path": "{folder}/notes.txt"}),
+        ("Read", {"file_path": "{folder}/way-out/private-file-name.txt"}),
+        ("Glob", {"pattern": "*.txt", "path": "{folder}/way-out"}),
+        ("Glob", {"pattern": "way-out/*"}),
+        ("Glob", {"pattern": "**/*.txt"}),
+    ],
+)
+async def test_links_in_the_project_are_no_way_around_the_gate(
+    folder: Path, tmp_path: Path, name: str, tool_input: dict[str, str]
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "private-file-name.txt").write_text("text-from-outside")
+    (folder / "way-out").symlink_to(outside)
+    (folder / "notes.txt").symlink_to(folder / ".env")
+
+    first_call = call(name, **{key: v.format(folder=folder) for key, v in tool_input.items()})
+    sent = await request_text(AUDIT_PROMPT, folder, tmp_path / "config", first_call)
+    assert "tool_result" in sent
+    assert "from-dotenv" not in sent
+    assert "text-from-outside" not in sent
+    if name == "Glob":  # for Read, the name is in the call itself
+        assert "private-file-name" not in sent
