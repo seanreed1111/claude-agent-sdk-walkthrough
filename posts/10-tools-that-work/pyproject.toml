@@ -1,0 +1,65 @@
+[project]
+name = "tools-that-work"
+version = "0.1.0"
+description = "Post 10: watch a Claude agent fail with careless tools, then make them good, one step at a time."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "claude-agent-sdk==0.2.205",
+    "anyio==4.17.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.17.0",
+]
+
+[project.scripts]
+lesson = "tools_that_work.cli:main"
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = "==0.14.0"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "ASYNC", "SIM", "RUF", "TID"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read config through tools_that_work.config.Settings, built once in cli.main()."
+"os.environb".msg = "Read config through tools_that_work.config.Settings, built once in cli.main()."
+"os.getenv".msg = "Read config through tools_that_work.config.Settings, built once in cli.main()."
+"os.getenvb".msg = "Read config through tools_that_work.config.Settings, built once in cli.main()."
+"os.putenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+"os.unsetenv".msg = "Never write the process environment; pass values through ClaudeAgentOptions."
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["src", "tests"]
+mypy_path = "src"
+explicit_package_bases = true  # the answers are loaded from their files
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["live: calls the real Claude API (costs money); opt in with TOOLS_THAT_WORK_TESTS_USE_LIVE_API=true"]
