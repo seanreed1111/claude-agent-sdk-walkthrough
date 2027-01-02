@@ -239,6 +239,7 @@ async def _note_opened(self, call: HookInput, _: str | None, __: HookContext) ->
     return {}  # nothing to add, nothing to change
 
 
+# and among the options:
 hooks = {"PostToolUse": [HookMatcher(matcher="Skill", hooks=[self._note_opened])]}
 ```
 
