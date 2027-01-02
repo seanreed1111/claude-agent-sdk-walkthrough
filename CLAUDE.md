@@ -69,6 +69,7 @@ One self-contained project per blog post, under `posts/`. There is no project at
 - `posts/05-serve-many-users`: the fifth post. A FastAPI service. `starting_point.py` is wrong on purpose. `api.py` must not use `from __future__ import annotations`. Its `test_sdk_facts.py` tests the SDK itself.
 - `posts/06-failure-modes`: the sixth post. `tests/scripts.py` plays agents that fail on purpose, and `--without` switches a guard off on purpose. `tests/integration/test_sdk_facts.py` tests the SDK itself.
 - `posts/07-record-and-replay`: the seventh post. Post 6's agent plus `src/runlog`, which knows nothing about packages and must not import `dep_doctor`. `tests/kept` is a recorded run: after raising an SDK pin, make it again with `uv run python -m tests.rerecord`. `tests/integration/test_sdk_facts.py` tests the SDK itself.
+- `posts/08-long-runs`: a hands-on lesson on claude-agent-sdk 0.2.205, its blog post still to come. `src/long_runs/answers/step_0.py` is wrong on purpose, and each `step_N.py` holds that step's change and nothing more, so a fix usually goes into several of them. `tests/test_the_checks_have_teeth.py` keeps the steps apart. The learner's copy is `workbench/`, which is ignored by git. Its `test_sdk_facts.py` tests the SDK itself.
 - Each folder has its own exact pins, `uv.lock`, README and `docs/architecture.md`. Folders never import from each other.
 
 ## Build & Test
