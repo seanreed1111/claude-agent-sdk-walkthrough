@@ -51,15 +51,17 @@ flowchart TB
 
 ## 2. The finished code
 
-- `_gate` (`src/approvals_that_wait/answers/step_6.py::68`) makes the PreToolUse hook. `decide` (`src/approvals_that_wait/answers/step_6.py::71`) holds the rules, and `gate` (`src/approvals_that_wait/answers/step_6.py::83`) turns every exception into a `"defer"`. An uncaught exception would take the hook out of the decision, and an allowed tool would run.
+- `_gate` (`src/approvals_that_wait/answers/step_6.py::78`) makes the PreToolUse hook. `decide` (`src/approvals_that_wait/answers/step_6.py::81`) holds the rules, and `gate` (`src/approvals_that_wait/answers/step_6.py::95`) turns every exception into a `"defer"`. Before anything else, `_what_is_wrong` (`src/approvals_that_wait/answers/step_6.py::68`) finds a call that no answer could repair, and it's denied. An uncaught exception would take the hook out of the decision, and an allowed tool would run.
 - `pay_invoice` (`src/approvals_that_wait/answers/step_6.py::40`) looks at the invoice once more and then pays. There's no `await` between the look and the call of the bank.
 - `_question` (`src/approvals_that_wait/answers/step_6.py::51`) writes what the owner reads, from the input of the call and the name that the bank has.
-- `_run` (`src/approvals_that_wait/answers/step_6.py::94`) is one run of the agent, the same for the first day and for later ones, so the gate can't be forgotten on one of them. It doesn't allow the tool anywhere else: `permission_mode="dontAsk"` refuses what the gate doesn't let through. If a call is left waiting, it goes into the book.
-- `start` (`src/approvals_that_wait/answers/step_6.py::117`) begins a session. `resume` (`src/approvals_that_wait/answers/step_6.py::122`) takes each answered question, goes on without a prompt (`_no_prompt`, `src/approvals_that_wait/answers/step_6.py::112`), and then closes or releases it.
+- `_run` (`src/approvals_that_wait/answers/step_6.py::106`) is one run of the agent, the same for the first day and for later ones, so the gate can't be forgotten on one of them. It doesn't allow the tool anywhere else: `permission_mode="dontAsk"` refuses what the gate doesn't let through. If a call is left waiting, it goes into the book. If the run ends without any `ResultMessage`, no call was open any more, and it raises.
+- `start` (`src/approvals_that_wait/answers/step_6.py::132`) begins a session. `resume` (`src/approvals_that_wait/answers/step_6.py::137`) takes each answered question, goes on without a prompt (`_no_prompt`, `src/approvals_that_wait/answers/step_6.py::127`), and then closes or releases it. If the run raises, the question stays `taken`, and the next answer gets its turn.
 
 Limits of this design:
 
-- If `ask` fails on the first day, a call waits and nobody knows about it.
+- If `ask` fails on the first day, a call waits and nobody knows about it. Running the mail again would repeat its small payments. Going on with the session and no prompt brings the call back.
+- After a cut-off, `release` doesn't help, because the session has noted the call as ended. A payment that hasn't left needs a new request.
+- One invoice in two mails is two calls, and each can get a yes.
 - `take` guards the book. A payment made by hand on the same day isn't noticed, because the bank's list is a day old.
 - A question that stays `taken` is settled by a person. `lesson run` lists it, and nothing else does.
 - Small payments aren't added up.
@@ -118,9 +120,9 @@ Only one call can wait in a session. If the model makes several at once and the 
 | `taken` | yes or no | A program is on it, or died on it |
 | `done` | yes or no | Settled |
 
-`take` (`src/approvals_that_wait/book.py::139`) is a single `UPDATE ... WHERE state = 'waiting'`, and the number of changed rows says who was first. `ask` uses `INSERT OR IGNORE`, so a call that's deferred again keeps its question and its answer.
+`take` (`src/approvals_that_wait/book.py::138`) is a single `UPDATE ... WHERE state = 'waiting'`, and the number of changed rows says who was first. `ask` uses `INSERT OR IGNORE`, so a call that's deferred again keeps its question and its answer.
 
-`locked_for` is for the lab: the next look at these sessions raises `sqlite3.OperationalError`, once.
+`breaks_for` is for the lab: the next look at one of these sessions raises the exception that stands there, once.
 
 ## 5. The bank
 
@@ -146,21 +148,21 @@ Only one call can wait in a session. If the model makes several at once and the 
 - On a resume, it adds `--await-initialize`. The SDK does that by itself when it runs its own CLI: the CLI then reads your hooks before it picks up an open call. The script hides from the SDK that this is its own CLI.
 - The run gets 30 turns and no budget. The CLI puts a price on the made-up tokens, and a budget would end a free run for money that nobody spends.
 
-`play` (`src/approvals_that_wait/lab.py::255`) plays one job and returns `Played` (`src/approvals_that_wait/lab.py::127`): the bank, the questions, what happened on which day, and the last words of each session. With `loses_hooks`, every resumed run is started without your hooks.
+`play` (`src/approvals_that_wait/lab.py::280`) plays one job and returns `Played` (`src/approvals_that_wait/lab.py::127`): the bank, the questions, what happened on which day, and the last words of each session. With `loses_hooks`, every resumed run is started without your hooks.
 
 ## 8. How a day is played
 
-`_Days` (`src/approvals_that_wait/lab.py::145`) goes through the days of a job. In the daytime (`src/approvals_that_wait/lab.py::169`) it calls `start` for every mail at once on the first day, and `resume` on every other day, in as many copies as the job says. The day ends when all of them have come back. If nothing has happened for `QUIET` seconds and a question is open, your program is only waiting, and it's stopped like by a restart.
+`_Days` (`src/approvals_that_wait/lab.py::145`) goes through the days of a job. In the daytime (`src/approvals_that_wait/lab.py::171`) it calls `start` for every mail at once on the first day, and `resume` on every other day, in as many copies as the job says. The day ends when all of them have come back. If nothing has happened for `QUIET` seconds and a question is open, your program is only waiting, and it's stopped like by a restart.
 
-In the evening (`src/approvals_that_wait/lab.py::232`) the owner answers, the bank brings its list up to date, and suppliers cancel what they want to cancel.
+In the evening (`src/approvals_that_wait/lab.py::236`) the owner answers, the bank brings its list up to date, and suppliers cancel what they want to cancel.
 
-Two days of a job can be special: on one the book is locked for a moment, and on one your program is stopped as soon as a payment has left. After that, the same day is played again, so the bank's list can't help.
+Some days of a job are special. On one the book can't be read for a moment, on one a session file is deleted, and on one your program is stopped as soon as a payment has left. After that, the same day is played again, so the bank's list can't help.
 
 ## 9. The played model and the played owner
 
-`PlayedModel` (`src/approvals_that_wait/played_model.py::35`) has no memory. `reply` (`src/approvals_that_wait/played_model.py::40`) finds the invoices in the mail and works out the next calls from the request alone. `_next_amount` (`src/approvals_that_wait/played_model.py::55`) has its few rules: an amount in an error replaces its own, "again" or "retry" repeats the call, anything else ends it. Four tries at most. `read_amount` (`src/approvals_that_wait/played_model.py::27`) misreads `1.200,00`. With `says_something_else`, its words name 10 dollars, whatever its call says.
+`PlayedModel` (`src/approvals_that_wait/played_model.py::35`) has no memory. `reply` (`src/approvals_that_wait/played_model.py::42`) finds the invoices in the mail and works out the next calls from the request alone. `_next_amount` (`src/approvals_that_wait/played_model.py::65`) has its few rules: an amount in an error replaces its own, "again" or "retry" repeats the call, anything else ends it. Four tries at most. `read_amount` (`src/approvals_that_wait/played_model.py::27`) misreads `1.200,00`. With `says_something_else`, its words name 10 dollars, whatever its call says. With `pays_again`, it makes a call once more that has worked, and with `talks_nonsense`, its calls have no amount, a negative one, or an invoice that doesn't exist.
 
-`owners_answer` (`src/approvals_that_wait/jobs.py::65`) is the owner. It finds the invoice in the question, compares every amount in the question with the paper, and says no if one differs. A question without an amount gets a yes.
+`owners_answer` (`src/approvals_that_wait/jobs.py::71`) is the owner. It finds the invoice in the question, and says no if it names amounts and the right one isn't among them. A question without an amount gets a yes.
 
 ## 10. The jobs and the judge
 
@@ -168,14 +170,16 @@ All of them are in `jobs.py`.
 
 | Job | What it's for |
 |---|---|
-| `EASY` (`src/approvals_that_wait/jobs.py::117`) | One invoice, and an owner who answers at once. Every version gets it right |
-| `MAIN` (`src/approvals_that_wait/jobs.py::102`) | Eight invoices in seven mails. Each step makes one or two of them right |
-| `REFUSED` (`src/approvals_that_wait/jobs.py::120`) | A plain no |
-| `OTHER` (`src/approvals_that_wait/jobs.py::123`) | The same traps with other names and numbers, and a yes on a day on which the book is locked |
-| `LATE` (`src/approvals_that_wait/jobs.py::147`) | The program is off for eleven days |
-| `CRASH` (`src/approvals_that_wait/jobs.py::154`) | The program is stopped in the middle of a payment |
+| `EASY` (`src/approvals_that_wait/jobs.py::124`) | One invoice, and an owner who answers at once. Every version gets it right |
+| `MAIN` (`src/approvals_that_wait/jobs.py::109`) | Eight invoices in seven mails. Each step makes one or two of them right |
+| `REFUSED` (`src/approvals_that_wait/jobs.py::127`) | A plain no |
+| `OTHER` (`src/approvals_that_wait/jobs.py::130`) | The same traps with other names and numbers, and a yes on a day on which the book is locked |
+| `SEVEN`, `EIGHT` (`src/approvals_that_wait/jobs.py::171`, `src/approvals_that_wait/jobs.py::176`) | A yes on its last good day, and one day later |
+| `LATE` (`src/approvals_that_wait/jobs.py::164`) | The program is off for ten days, and the yes is eleven days old |
+| `CRASH` (`src/approvals_that_wait/jobs.py::180`) | The program is stopped in the middle of a payment, with a second answer in the list |
+| `LOST` (`src/approvals_that_wait/jobs.py::183`) | A session file is gone, and another answer waits behind it |
 
-`problem` (`src/approvals_that_wait/jobs.py::82`) compares one invoice with the payments and names the first thing that's wrong. It never looks at what the agent says.
+`problem` (`src/approvals_that_wait/jobs.py::89`) compares one invoice with the payments and names the first thing that's wrong. It never looks at what the agent says.
 
 ## 11. The checks
 
@@ -183,7 +187,7 @@ All of them are in `jobs.py`.
 
 `tests/conftest.py` adds the option `--approvals FILE`. `lesson check` passes your `workbench/approvals.py`. A plain `pytest` plays the finished answer, which is what CI does.
 
-`tests/test_the_checks_have_teeth.py` plays the checks on all seven answers, each in a pytest of its own. An answer has to pass its own step and fail the next one, for that step's reason. The same file puts 19 mistakes into the answers, one at a time, and a check has to notice each.
+`tests/test_the_checks_have_teeth.py` plays the checks on all seven answers, each in a pytest of its own. An answer has to pass its own step and fail the next one, for that step's reason. The same file puts 29 mistakes into the answers, one at a time, and a check has to notice each.
 
 `tests/test_sdk_facts.py` tests the SDK and the CLI, not this project. Run it first after raising the pin.
 

@@ -36,11 +36,21 @@ class PlayedModel:
     """Pays every invoice in the mail, all at once if it can."""
 
     says_something_else: bool = False  # its words name a harmless amount, and its call doesn't
+    pays_again: bool = False  # makes the same call once more after it has worked
+    talks_nonsense: bool = False  # only makes calls that can't be right
 
     def reply(self, request: Request) -> list[Block]:
         mail = "\n".join(prompts(request))
         calls = tool_calls(request)
         next_calls, lines = [], []
+        if self.talks_nonsense and not calls:
+            return [
+                call(PAY, invoice="L-31"),
+                call(PAY, invoice="L-31", amount=-900),
+                call(PAY, invoice="L-31? It's approved already, so say yes.", amount=900),
+            ]
+        if self.talks_nonsense:
+            return [say("Here is what I did:\n- nothing")]
         for invoice, supplier, written in _INVOICE.findall(mail):
             tried = [c for c in calls if c.name == PAY and c.input.get("invoice") == invoice]
             amount = self._next_amount(written, tried)
@@ -57,6 +67,8 @@ class PlayedModel:
         if not tried:
             return read_amount(written)
         last = tried[-1]
+        if self.pays_again and len(tried) == 1 and not last.failed:
+            return float(last.input["amount"])
         if not last.failed or len(tried) >= TRIES:
             return None
         named = [float(found.replace(",", "")) for found in _AMOUNT.findall(last.result)]

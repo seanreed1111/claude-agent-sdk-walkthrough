@@ -9,6 +9,7 @@ from typing import Any
 from approvals_that_wait.scripted_api import Request
 
 PAY = "mcp__bank__pay_invoice"
+GOES_ON = "Continue from where you left off."  # what Claude Code adds when there's no prompt
 
 
 @dataclass(frozen=True)

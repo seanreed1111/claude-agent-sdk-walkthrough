@@ -65,10 +65,22 @@ def _decide(decision: Literal["allow", "deny", "defer"], reason: str = "") -> Ho
     }
 
 
+def _what_is_wrong(office: Office, given: dict[str, Any]) -> str | None:
+    """A call that makes no sense. No answer of the owner could repair it."""
+    amount = given.get("amount")
+    if not isinstance(amount, int | float) or amount <= 0:
+        return "The amount has to be a number above 0."
+    if office.bank.invoice(str(given.get("invoice"))) is None:
+        return "The bank doesn't know this invoice."
+    return None
+
+
 def _gate(office: Office) -> HookMatcher:
     """Runs before every payment, on the first day and on every later one."""
 
     def decide(call: PreToolUseHookInput, call_id: str) -> HookJSONOutput:
+        if wrong := _what_is_wrong(office, call["tool_input"]):
+            return _decide("deny", wrong)
         if call["tool_input"]["amount"] <= LIMIT:
             return _decide("allow")
         request = office.book.find(call_id)

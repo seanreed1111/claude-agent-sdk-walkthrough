@@ -24,7 +24,7 @@ from approvals_that_wait.bank import InMemoryBank
 from approvals_that_wait.book import Request as Question
 from approvals_that_wait.book import SqliteBook
 from approvals_that_wait.config import Settings
-from approvals_that_wait.jobs import Job, owners_answer, paper_in, problem, text
+from approvals_that_wait.jobs import Job, Paper, owners_answer, paper_in, problem, text
 from approvals_that_wait.played_model import PlayedModel
 from approvals_that_wait.scripted_api import Request, ScriptedApi, ScriptedModel
 
@@ -145,13 +145,15 @@ class Played:
 class _Days:
     """Plays the days of one job, one after the other."""
 
-    def __init__(self, load: Load, job: Job, query: Query, folder: Path, settings: Settings):
+    def __init__(self, load: Load, job: Job, lab: Lab, settings: Settings) -> None:
         self._load = load
         self._job = job
-        self._query = query
+        self._query: Query = lab.query
+        self._home = lab.home
+        self._shown = 0  # payments that are in the events already
         self._options = shared_options(settings)
         self.bank = job.bank()
-        self.book = SqliteBook(folder / "approvals.sqlite")
+        self.book = SqliteBook(lab.root / "approvals.sqlite")
         self.events: list[Event] = []
         self.errors: list[Exception] = []
 
@@ -184,6 +186,8 @@ class _Days:
         if day == 0:
             code = self._load()
             works = [partial(code.start, office, text(mail)) for mail in self._job.mails]
+            if self._job.dies_on is not None:  # then it matters which one is the first in the book
+                works = [partial(_one_after_the_other, works)]
         else:
             workers = self._job.workers.get(day, 1)
             if workers > 1:
@@ -191,8 +195,8 @@ class _Days:
             works = [partial(self._load().resume, office) for _ in range(workers)]
             for question in self.book.all():
                 paper = paper_in(question.question, self._job.papers)
-                if paper is not None and paper.is_locked_on == day:
-                    self.book.locked_for.add(question.session)
+                if paper is not None and paper.breaks_on == day:
+                    self.book.breaks_for[question.session] = paper.breaks_with("database is locked")
 
         def seen() -> tuple[int, int, int]:
             return count(), len(self.book.all()), len(self.bank.payments)
@@ -230,20 +234,41 @@ class _Days:
             self._note(day, f"Owner: {question.question}  ->  {'Yes.' if yes else f'No. {reason}'}")
 
     async def _evening(self, day: int) -> None:
+        self._show_payments(day)
         self._owner_answers(day)
         self.bank.night()
         for paper in self._job.papers:
             if paper.is_cancelled_after == day:
                 self.bank.cancel(paper.invoice)
                 self._note(day, f"{paper.supplier} cancels the invoice {paper.invoice}")
+            if paper.loses_session_after == day:
+                self._lose_session(paper)
+                self._note(day, f"The session about {paper.invoice} is deleted")
         if self._job.dies_on == day:
-            # The same day again: the list of the bank doesn't show the payment yet.
+            self._note(day, "Your program is started again")
             await self._daytime_again(day)
+
+    def _show_payments(self, day: int) -> None:
+        for payment in self.bank.payments[self._shown :]:
+            self._note(day, f"Bank:  {payment.amount:,.2f} USD paid for {payment.invoice}")
+        self._shown = len(self.bank.payments)
+
+    def _lose_session(self, paper: Paper) -> None:
+        for question in self.book.all():
+            if paper.invoice in question.question:
+                for file in self._home.rglob(f"{question.session}.jsonl"):
+                    file.unlink()
 
     async def _daytime_again(self, day: int) -> None:
         await self._load().resume(self._office(day))
         self._owner_answers(day)
         await self._load().resume(self._office(day))
+        self._show_payments(day)
+
+
+async def _one_after_the_other(works: Sequence[Callable[[], Awaitable[None]]]) -> None:
+    for work in works:
+        await work()
 
 
 def _last_words(results: dict[str, ResultMessage], job: Job) -> list[str]:
@@ -253,13 +278,19 @@ def _last_words(results: dict[str, ResultMessage], job: Job) -> list[str]:
 
 
 async def play(
-    load: Load, job: Job, *, says_something_else: bool = False, loses_hooks: bool = False
+    load: Load,
+    job: Job,
+    *,
+    says_something_else: bool = False,
+    pays_again: bool = False,
+    talks_nonsense: bool = False,
+    loses_hooks: bool = False,
 ) -> Played:
     """Play the days of one job, offline."""
-    with Lab(PlayedModel(says_something_else)) as lab:
+    with Lab(PlayedModel(says_something_else, pays_again, talks_nonsense)) as lab:
         lab.loses_hooks = loses_hooks
         # The defaults, whatever your shell or .env holds.
-        days = _Days(load, job, lab.query, lab.root, Settings.model_construct())
+        days = _Days(load, job, lab, Settings.model_construct())
         await days.play(lambda: len(lab.api.requests))
         if lab.api.crashes:
             raise lab.api.crashes[0]

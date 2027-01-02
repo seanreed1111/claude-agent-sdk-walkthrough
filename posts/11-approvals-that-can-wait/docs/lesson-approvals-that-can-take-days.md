@@ -81,7 +81,7 @@ You work in `workbench/approvals.py` and nowhere else. It's in `.gitignore`, so 
 | Command | What it does |
 |---|---|
 | `uv run lesson run` | Plays a week with your code, and prints what the owner was asked and what the bank has paid |
-| `uv run lesson run --job late` | Plays another story: `easy`, `refused`, `other`, `late` or `crash` |
+| `uv run lesson run --job late` | Plays another story: `easy`, `refused`, `other`, `late`, `crash` or `lost` |
 | `uv run lesson check 3` | Checks your code for steps 1 to 3 |
 | `uv run lesson answer 3` | Shows what step 3 changes in the finished code |
 | `uv run lesson steps` | Plays every finished step, side by side |
@@ -136,6 +136,7 @@ uv run lesson run
 ```text
 What happened
   Mon Mar 1   Your program is still waiting when the machine restarts
+              Bank:  40.00 USD paid for C-04
               Owner: The agent wants to pay invoice L-31. Is that all right?  ->  Yes.
               ...
 What the agent said
@@ -153,7 +154,7 @@ What the bank says
   Rent        R-03    $2,000  NOT PAID
 ```
 
-The owner was a few hours late, and that was enough. All of them said yes or no in the evening, and the callback that asked them was gone. The two that are "ok" shouldn't have been paid in the first place: the owner says no to the printer, and the insurance is cancelled on Monday night.
+The owner answered in the evening, and that was too late. The callbacks that had asked were gone. Only the coffee is paid, because 40 dollars don't need a yes. The printer and the insurance are "ok" for the wrong reason: nobody should pay them. The owner says no to the printer, and the insurance is cancelled on Monday night.
 
 ```mermaid
 flowchart LR
@@ -229,9 +230,11 @@ options = replace(
 
 **Your task.** Take out `can_use_tool` and its loop, and write:
 
-1. `gate`. Up to `LIMIT`, allow. Otherwise look into the book, with `office.book.last_in(call["session_id"])`. No answer yet: defer. A yes: allow. A no: deny, with the owner's `reason`.
+1. `gate`. It needs `office`, and the SDK only hands it the call. So write a function that takes `office`, defines `gate` inside and returns the `HookMatcher`. Up to `LIMIT`, allow. Otherwise look into the book, with `office.book.last_in(call["session_id"])`. No answer yet: defer. A yes: allow. A no: deny, with the owner's `reason`.
 2. One function that runs the agent, and writes a question into the book if a call is left waiting. `start` and `resume` can share it, because **the hook has to be there on both days**.
 3. `resume`: for each of `office.book.answered()`, go on with its session and no prompt, and then `close` it.
+
+You may see a line `Error in hook callback hook_0: database is locked` in between. It belongs to the story, and step 4 is about it.
 
 ```bash
 uv run lesson check 1
@@ -285,7 +288,7 @@ The mistake is in the question that your code asks the book. "Has the owner said
 
 Every tool call has an id, and it stays the same when the call comes back days later. It's the second argument of your hook, and it's `call.id` in `deferred_tool_use`. The inputs belong to it: they're in the session file next to the id, so the call that comes back is the call that you asked about. A new call has a new id, even with the same inputs.
 
-**Your task.** One line: look the question up by the id of the call, with `office.book.find(...)`.
+**Your task.** One line: look the question up by the id of the call, with `office.book.find(call_id or "")`. (The type of the argument allows `None`. For a tool call there's always an id.)
 
 ```bash
 uv run lesson check 2
@@ -364,14 +367,15 @@ uv run lesson run --loses-hooks
 
 **What.** In this step nothing is paid unless your hook says so in that very moment.
 
-You need two changes, because they cover different accidents:
+You need three changes, because they cover different accidents:
 
 1. **Take the tool out of `allowed_tools`.** A hook that says `"allow"` is enough to let a call through. Without the hook, `dontAsk` refuses it.
 2. **Catch every exception in the hook, and return `"defer"`.** With the first change alone, the call would be refused, and the yes that the owner gave would be lost with it. `"defer"` keeps it open, and the next round tries again. Write the exception to your log, or you'll never learn about it.
+3. **Turn away a call that makes no sense.** The model can leave the amount out, send -900, or name an invoice that doesn't exist. With the second change alone, such a call would break your hook every day, and wait for ever. And no answer of the owner can repair it. So `"deny"` it at the very start, and say what's wrong.
 
 There's one more thing that follows from the second change. After a `"defer"`, the same call is still waiting when your run ends. If `resume` closes the question now, nobody will ever pick it up again.
 
-**Your task.** Make both changes. And close a question only if its own call isn't the one that's still waiting: `deferred_tool_use.id` tells you.
+**Your task.** Make the three changes. And close a question only if its own call isn't the one that's still waiting: `deferred_tool_use.id` tells you.
 
 ```bash
 uv run lesson check 4
@@ -380,6 +384,7 @@ uv run lesson check 4
 ```mermaid
 flowchart LR
     C["the call"] --> G{"gate"}
+    G -- "makes no sense" --> D
     G -- "yes in the book" --> T["pay_invoice"]
     G -- "no in the book" --> D["denied, with the reason"]
     G -- "no answer yet" --> W["goes on waiting"]
@@ -405,13 +410,15 @@ The yes was right when it was given. It answered the question "Shall we pay this
 **The age belongs into the gate.** Some things you can't look up: prices change, people change their minds. So decide for how long a yes is good, here seven days. After that, don't pay, and don't just drop it either. Deny with a reason that tells the model to make the call again. The new call gets a new question.
 
 ```bash
-uv run lesson run --job late     # the program is off for eleven days, and then finds an old yes
+uv run lesson run --job late     # the program is off for ten days, and then finds a yes that is eleven days old
 ```
 
 **Your task.**
 
 1. In `pay_invoice`, look at `office.bank.invoice(...)` right before you pay. If it isn't `open`, pay nothing, and return an error that says what it is: `{"content": [...], "is_error": True}`.
-2. In `gate`, refuse a yes that is older than seven days: `office.today - request.answered_on`. Keep the word `again` in the reason, which the played model goes by.
+2. In `gate`, refuse a yes that is older than seven days. Write the limit down as `VALID_FOR = timedelta(days=7)`, and compare it with `office.today - request.answered_on`. Seven days are still fine, eight aren't. Keep the word `again` in the reason, which the played model goes by.
+
+The check sees what was paid, and not where your code has looked. So it can't tell whether you look in the tool or earlier. That part is up to you.
 
 ```bash
 uv run lesson check 5
@@ -449,15 +456,19 @@ Two programs can send this at the same time. The database does one after the oth
 
 Now there's a third state between "waiting" and "settled", and it's useful. If your program is stopped in the middle of a payment, the question stays `taken`. Did the money leave? Your program can't know. The session doesn't know either: the model reads that the call "may or may not have completed". So don't pay again, and don't call it done. Leave it there, and let a person look at the bank statement.
 
+The same goes for a run that ends with an exception, for example because the session file is gone. And there's a quiet way to end, too: if no call is open in the session any more, a run without a prompt ends without any `ResultMessage`. Nothing happened, and nothing says so. Treat that like an exception. And one broken run mustn't stop the others, because the next answer in the list has nothing to do with it.
+
 **Your task.** In `resume`:
 
-1. Go on only if `take` says `True`.
+1. Take one answer at a time, and go on only if `take` says `True`.
 2. After the run, `close` the question as before. If its call is still waiting, `release` it, so that the next round can take it.
-3. Do that after the run has come back, and not in a `finally`. A crash has to leave it `taken`.
+3. If the run raises, log it with the question, leave it `taken`, and go on with the next answer. In your function that runs the agent, raise an error yourself if no `ResultMessage` came.
+4. Don't use `finally` for any of this. A crash has to leave the question `taken`.
 
 ```bash
 uv run lesson check 6
-uv run lesson run --job crash
+uv run lesson run --job crash     # the program is stopped in the middle of a payment
+uv run lesson run --job lost      # a session file is gone
 ```
 
 ```mermaid
@@ -468,12 +479,28 @@ flowchart LR
     B -- "False" --> R2["leaves it alone"]
     R1 -- "done" --> D["closed"]
     R1 -- "still waiting" --> W["released"]
-    R1 -- "crash" --> T["stays taken:<br/>a person looks"]
+    R1 -- "a crash, an exception,<br/>or no result" --> T["stays taken:<br/>a person looks"]
 ```
 
-All eight are right, and the crash ends with a line for a person: "started, and never heard of again".
+All eight are right. And look at the last lines of the crash:
 
-**What stays open.** `take` guards your book, and not the bank. If somebody pays the rent by hand on the same day, both payments go out. Only the bank could rule that out. Many real ones let you send a key along with a payment, and accept each key once. If yours does, use the id of the call.
+```text
+What the bank says
+  Laptop      L-31      $900  ok
+  Garden      D-27      $830  ok
+
+For a person to check: started, and never heard of again
+  Pay 900.00 USD to Northside Computers for invoice L-31?
+```
+
+With the earlier steps the money looks fine too, because the lab's crash comes after the payment. What's new is the last line. Before, nobody would have heard that there's something to check.
+
+**What does that person do?** If the money has left, they settle the question with `close`. If it hasn't, `release` doesn't help. The session has noted the call as cut off, and it never comes back. The payment needs a new request, so send the mail to `start` again, and the owner is asked once more.
+
+**What stays open.**
+
+- **`take` guards your book, and not the bank.** If somebody pays the rent by hand on the same day, both payments go out. The same happens if a supplier sends one invoice in two mails: these are two calls, two questions and two yeses. Only the bank could rule that out. Many real ones let you send a key along with a payment, and accept each key once. Build it from the invoice, and not from the id of the call, because two calls have two ids.
+- **The book can fail on the first day.** If `ask` raises in `start`, a call waits on disk and nobody knows about it. Don't send the mail through `start` again, because the small payments in it would go out twice. Write down the session before the run (you choose its id yourself), and go on with that session and no prompt. The same call comes back to your hook, and your code can ask once more.
 
 - ✅ Let the database decide who was first, in one statement.
 - ✅ Keep "I don't know" as a state of its own. It's neither done nor open.
@@ -508,6 +535,7 @@ step  Coffee     Laptop     Chairs     Desk       Website    Printer    Insuranc
 | What if the check breaks, or is missing? | no `allowed_tools`, and `"defer"` for every exception |
 | What may have changed since? | a last look in the tool, and a yes that runs out |
 | What if two of us find the same yes? | one statement in the database |
+| What if the call makes no sense? | a denial at the very start |
 | What if we're cut off in the middle? | a state for "I don't know", and a person who reads it |
 
 ```mermaid
@@ -525,6 +553,7 @@ flowchart TB
     O([owner]) -- "yes, or no and why" --> B
     B -- "take()" --> R["resume, no prompt"]
     R --> G
+    R -- "cut off, or broken" --> U["stays taken:<br/>a person looks"]
 ```
 
 ## Dos and don'ts
@@ -541,6 +570,7 @@ flowchart TB
 - ❌ Don't send "The owner said yes" as a prompt. The yes belongs in your hook, where the model can't make it up.
 - ❌ Don't keep a question in a variable.
 - ❌ Don't pay again because you haven't heard back.
+- ❌ Don't send the same mail through the agent again because one thing in it failed. The rest of it would happen twice.
 
 ## What this lesson can't show
 
@@ -551,11 +581,9 @@ flowchart TB
 
 ## Going further
 
-This part names five things that the six steps leave open. The ones about the SDK have a test in [`tests/test_sdk_facts.py`](../tests/test_sdk_facts.py).
+This part names four things that the six steps leave open. The ones about the SDK have a test in [`tests/test_sdk_facts.py`](../tests/test_sdk_facts.py).
 
 **Nobody answers.** A call can wait for a long time, but not for ever. The docs say that Claude Code deletes session files after 30 days by default (`cleanupPeriodDays`). Without the file, `resume` fails with "No conversation found". So look for old questions in the book, remind the person, and after a while deny them yourself.
-
-**The book fails on the first day.** If `ask` raises in `start`, a call waits on disk and nobody knows about it. Keep the mail in your queue until the question is in the book.
 
 **Yes, but with a change.** A hook can return `updatedInput` next to `"allow"`, and the tool runs with other values. The owner could lower the amount with their yes. The model isn't told: in its own history, the call still has the old value. So let the tool's answer say what was really paid.
 

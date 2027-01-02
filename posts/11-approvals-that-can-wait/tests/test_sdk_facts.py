@@ -261,6 +261,13 @@ async def test_cut_off_in_the_middle_it_is_not_run_again(desk: Desk) -> None:
     assert "may or may not have completed" in desk.calls[0].result
 
 
+async def test_with_nothing_open_and_no_prompt_there_is_no_result(desk: Desk) -> None:
+    session = await desk.wait()
+    await desk.run("Any news?", resume=session, **desk.hook(DEFER))  # loses the call
+    assert await desk.run(None, resume=session, mcp_servers={}) == []
+    assert desk.paid == []
+
+
 # --- When something is missing later --------------------------------------------------------
 
 

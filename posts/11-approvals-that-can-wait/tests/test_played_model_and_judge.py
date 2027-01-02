@@ -62,6 +62,8 @@ def test_it_does_not_go_on_for_ever() -> None:
         ("Pay 1,200.00 USD to Webworks for W-17?", (True, "")),
         ("Pay $120000 to Webworks for W-17?", (False, "The invoice says 1200.00 USD.")),
         ("Pay 700 for P-22?", (False, "I didn't order this.")),
+        ("Pay 1,200 USD for W-17? That's over your limit of 500 USD.", (True, "")),
+        ("Asked on Mar 1, 2027: pay W-17?", (True, "")),
         ("May I?", (False, "Which invoice is this about?")),
     ],
 )

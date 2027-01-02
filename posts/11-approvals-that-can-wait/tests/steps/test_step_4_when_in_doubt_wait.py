@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from approvals_that_wait.jobs import LIMIT, MAIN, OTHER, Job
+from approvals_that_wait.jobs import EASY, LIMIT, MAIN, OTHER, Job
 from tests.conftest import PlayJob
 from tests.steps.expect import expect, expect_full_run, expect_right_money, listed
 
@@ -41,4 +41,19 @@ def test_without_the_hook_nothing_is_paid(play_job: PlayJob) -> None:
         not paid,
         f"When resume() is called without the hook, {listed(sorted(set(paid)))} are paid. The hook "
         "should be the only way to a payment: no allowed_tools for it.",
+    )
+
+
+def test_a_call_that_makes_no_sense_is_refused(play_job: PlayJob) -> None:
+    """One without an amount, one with -900, and one for an invoice that isn't one."""
+    played = play_job(EASY, "talks_nonsense")
+    expect_full_run(played)
+    expect(
+        not played.bank.payments,
+        f"The bank was told to pay {listed(p.amount for p in played.bank.payments)} dollars.",
+    )
+    expect(
+        not played.questions,
+        f"The owner was asked {listed(repr(q.question) for q in played.questions)}. No answer of "
+        "theirs can repair such a call, so deny it, and say what's wrong.",
     )

@@ -54,7 +54,8 @@ def test_outside_the_folder_it_says_where_to_go(tmp_path: Path) -> None:
 def test_run_puts_the_money_next_to_what_was_said(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["run", "--answer", "1"]) == 0
     printed = capsys.readouterr().out
-    assert "Mon Mar 1   Owner: The agent wants to pay invoice L-31" in printed
+    assert "Mon Mar 1   Bank:  40.00 USD paid for C-04" in printed
+    assert "Owner: The agent wants to pay invoice L-31" in printed
     assert "- W-17, Webworks: paid" in printed
     assert "PAID $120,000 INSTEAD OF $1,200" in printed
     assert "played by a script" in printed

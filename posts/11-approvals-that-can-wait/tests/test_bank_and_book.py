@@ -56,8 +56,8 @@ def test_the_last_question_of_a_session(book: SqliteBook) -> None:
     assert book.last_in("another") is None and book.find("another") is None
 
 
-def test_it_can_be_locked_once(book: SqliteBook) -> None:
-    book.locked_for.add("session")
+def test_it_can_break_once(book: SqliteBook) -> None:
+    book.breaks_for["session"] = sqlite3.OperationalError("database is locked")
     with pytest.raises(sqlite3.OperationalError, match="locked"):
         book.find("call-1")
     assert book.find("call-1") is not None

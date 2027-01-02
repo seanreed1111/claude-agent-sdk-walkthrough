@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from approvals_that_wait.jobs import EASY, MAIN, REFUSED
+from approvals_that_wait.jobs import EASY, MAIN, REFUSED, text
+from approvals_that_wait.what_was_sent import GOES_ON, prompts
 from tests.conftest import PlayJob
 from tests.steps.expect import (
     expect,
@@ -39,6 +40,18 @@ def test_an_answer_that_comes_later_is_used(play_job: PlayJob) -> None:
         "Laptop",
         "The owner said yes on Monday evening. In resume(), go on with the session and send no "
         "prompt. The same call then runs through your hook again.",
+    )
+
+
+def test_resume_sends_no_prompt(play_job: PlayJob) -> None:
+    played = play_job(REFUSED)
+    expect_full_run(played)
+    mail = text(REFUSED.mails[0])
+    others = [words for words in prompts(played.requests[-1]) if words not in (mail, GOES_ON)]
+    expect(
+        not others,
+        f"In resume(), the model got a prompt: {listed(others)}. Send none, with a generator that "
+        "yields nothing. A prompt can make the SDK drop the call that waits.",
     )
 
 

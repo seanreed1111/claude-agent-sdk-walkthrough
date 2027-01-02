@@ -65,10 +65,22 @@ def _decide(decision: Literal["allow", "deny", "defer"], reason: str = "") -> Ho
     }
 
 
+def _what_is_wrong(office: Office, given: dict[str, Any]) -> str | None:
+    """A call that makes no sense. No answer of the owner could repair it."""
+    amount = given.get("amount")
+    if not isinstance(amount, int | float) or amount <= 0:
+        return "The amount has to be a number above 0."
+    if office.bank.invoice(str(given.get("invoice"))) is None:
+        return "The bank doesn't know this invoice."
+    return None
+
+
 def _gate(office: Office) -> HookMatcher:
     """Runs before every payment, on the first day and on every later one."""
 
     def decide(call: PreToolUseHookInput, call_id: str) -> HookJSONOutput:
+        if wrong := _what_is_wrong(office, call["tool_input"]):
+            return _decide("deny", wrong)
         if call["tool_input"]["amount"] <= LIMIT:
             return _decide("allow")
         request = office.book.find(call_id)
@@ -93,7 +105,7 @@ def _gate(office: Office) -> HookMatcher:
 
 async def _run(office: Office, prompt: Prompt, **which: Any) -> DeferredToolUse | None:
     """Runs the agent until it's done, or until a payment waits. Returns the one that waits."""
-    waiting = None
+    result = None
     options = replace(
         office.options,
         mcp_servers={"bank": _bank_tools(office)},
@@ -102,11 +114,14 @@ async def _run(office: Office, prompt: Prompt, **which: Any) -> DeferredToolUse 
         **which,
     )
     async for message in office.query(prompt=prompt, options=options):
-        if isinstance(message, ResultMessage) and (call := message.deferred_tool_use):
-            question = _question(office, call.input)
-            office.book.ask(call.id, message.session_id, question, office.today)
-            waiting = call
-    return waiting
+        if isinstance(message, ResultMessage):
+            result = message
+            if call := message.deferred_tool_use:
+                question = _question(office, call.input)
+                office.book.ask(call.id, message.session_id, question, office.today)
+    if result is None:  # it was cut off earlier, and the call doesn't wait any more
+        raise RuntimeError("there was nothing to go on with")
+    return result.deferred_tool_use
 
 
 async def _no_prompt() -> AsyncIterator[dict[str, Any]]:
@@ -124,9 +139,13 @@ async def resume(office: Office) -> None:
     for request in office.book.answered():
         if not office.book.take(request.call_id):
             continue  # another copy of this program was faster
-        waiting = await _run(office, _no_prompt(), resume=request.session)
-        # After a crash in between, it stays taken. Whether the money has left is for a person to
-        # find out.
+        # If the program or the run breaks here, it stays taken. Whether the money has left is for
+        # a person to find out.
+        try:
+            waiting = await _run(office, _no_prompt(), resume=request.session)
+        except Exception as exc:
+            logger.warning("Nobody knows how this ended: %s %r", request.question, exc)
+            continue
         if waiting is not None and waiting.id == request.call_id:
             office.book.release(request.call_id)
         else:

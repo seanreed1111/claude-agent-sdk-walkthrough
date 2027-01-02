@@ -15,13 +15,13 @@ from pathlib import Path
 
 import anyio
 
-from approvals_that_wait.jobs import CRASH, EASY, LATE, MAIN, OTHER, dollars
+from approvals_that_wait.jobs import CRASH, EASY, LATE, LOST, MAIN, OTHER, REFUSED, dollars
 from approvals_that_wait.lab import Load, Played, play
 from approvals_that_wait.load import LAST_STEP, answer, load_approvals
 
 ROOT = Path(__file__).parents[2]
 WORKBENCH = Path("workbench") / "approvals.py"
-JOBS = {job.name: job for job in (MAIN, EASY, OTHER, LATE, CRASH)}
+JOBS = {job.name: job for job in (MAIN, EASY, REFUSED, OTHER, LATE, CRASH, LOST)}
 NOTICE = (
     "The model and the owner are played by a script. Everything else is the real\n"
     "Claude Code CLI. Nothing is paid."
@@ -149,6 +149,8 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
         where = "posts/11-approvals-that-can-wait"
         raise SystemExit(f"Run this with `uv run lesson` from the folder {where}.")
     logging.basicConfig(format="log: %(message)s", level=logging.WARNING)
+    # When a run is cut off, the SDK can't answer its CLI any more, and says so at length.
+    logging.getLogger("asyncio").setLevel(logging.CRITICAL)
     if args.command == "start":
         print(start(root))
     elif args.command == "run":

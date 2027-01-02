@@ -91,7 +91,7 @@ class SqliteBook:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self.locked_for: set[str] = set()  # the next look at these sessions fails, once
+        self.breaks_for: dict[str, Exception] = {}  # the next look at a session raises, once
         with self._open() as db:
             db.execute(_TABLE)
 
@@ -119,9 +119,8 @@ class SqliteBook:
         )  # fmt: skip
 
     def _readable(self, found: list[Request]) -> Request | None:
-        if found and found[-1].session in self.locked_for:
-            self.locked_for.remove(found[-1].session)
-            raise sqlite3.OperationalError("database is locked")
+        if found and found[-1].session in self.breaks_for:
+            raise self.breaks_for.pop(found[-1].session)
         return found[-1] if found else None
 
     def find(self, call_id: str) -> Request | None:

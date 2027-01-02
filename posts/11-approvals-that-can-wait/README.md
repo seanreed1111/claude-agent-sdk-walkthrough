@@ -85,7 +85,7 @@ uv run pytest                              # offline: no key, nothing leaves you
 uv run pytest tests/test_sdk_facts.py      # what the SDK itself does. Run it after raising the pin
 ```
 
-The tests also play the checks on every finished step. Each one has to pass its own step and fail the next. And 19 typical mistakes are built into the finished steps one at a time, and a check has to notice each.
+The tests also play the checks on every finished step. Each one has to pass its own step and fail the next. And 29 typical mistakes are built into the finished steps one at a time, and a check has to notice each.
 
 The model and the owner are scripted. So these tests show what the SDK and the CLI do, and that your code holds on a bad day. They can't show how a real model reacts to a no or to a late yes. One opt-in test pays one invoice over two days with the real model. It hasn't been run yet. It makes two runs, and each can cost up to $1.00 plus one response:
 

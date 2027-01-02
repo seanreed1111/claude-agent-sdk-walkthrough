@@ -64,16 +64,21 @@ def test_an_answer_passes_its_step_and_fails_the_next(
     assert failed and all(f"test_step_{step + 1}_" in name for name in failed), output
     # It fails for the step's own reason, not because something crashed.
     assert all(message.startswith("Failed: ") for message in failed.values()), output
-    assert not any("didn't finish" in message for message in failed.values()), output
+    assert not any("your code stopped" in message for message in failed.values()), output
 
 
 MISTAKES = [
     # answer, what is right, the mistake, the check that has to notice
     (1, 'if call["tool_input"]["amount"] <= LIMIT:', "if False:", "small_payment"),
     (1, '_decide("deny", request.reason)', '_decide("deny")', "with_its_reason"),
+    (1, "_run(office, _no_prompt(), ", '_run(office, "The owner has answered.", ', "no_prompt"),
     (1, "request.answer is None", "not request.answer", "with_its_reason"),
     (2, 'office.book.find(call_id or "")', 'office.book.last_in(call["session_id"])',
      "own_question"),
+    (2, 'request = office.book.find(call_id or "")',
+     'last = office.book.last_in(call["session_id"])\n        '
+     'text = _question(office, call["tool_input"])\n        '
+     "request = last if last and last.question == text else None", "same_payment_again"),
     (3, "{given['amount']:,.2f} USD", "it", "who_and_how_much"),
     (3, " to {supplier}", "", "who_and_how_much"),
     (4, "except Exception as exc:", "except KeyError as exc:", "used_the_next_day"),
@@ -84,18 +89,31 @@ MISTAKES = [
     (4, "if waiting is None or waiting.id != request.call_id:", "if True:", "used_the_next_day"),
     (4, "_run(office, _no_prompt(), ", '_run(office, "The owner has answered.", ',
      "used_the_next_day"),
+    (4, "except Exception as exc:", "except __import__('sqlite3').Error as exc:",
+     "used_the_next_day"),
+    (4, "or amount <= 0", "", "no_sense"),
+    (4, "is None:\n        return \"The bank", "is ...:\n        return \"The bank", "no_sense"),
     (4, 'permission_mode="dontAsk",', 'permission_mode="dontAsk", allowed_tools=[PAY],',
      "without_the_hook"),
     (5, 'invoice.status != "open"', "False", "cancelled_invoice"),
     (5, "the invoice is {status} by now", "no", "cancelled_invoice"),
     (5, "> VALID_FOR", "> 9 * VALID_FOR", "old_yes"),
+    (5, "VALID_FOR = timedelta(days=7)", "VALID_FOR = timedelta(days=10)", "old_yes"),
+    (5, "office.today - request.answered_on", "office.today - request.asked_on", "still_good"),
     (5, "Make the call again, to ask once more.", "Too bad.", "old_yes"),
     (6, "if not office.book.take(request.call_id):",
      "if office.book.find(request.call_id).state != 'waiting':", "pay_once"),
     (6, "office.book.release(request.call_id)", "pass", "put_back"),
-    (6, "        waiting = await _run(",
-     "        office.book.close(request.call_id)\n        waiting = await _run(",
-     "left_to_a_person"),
+    (6, "        try:\n            waiting", "        office.book.close(request.call_id)\n"
+     "        try:\n            waiting", "cut_off"),
+    (6, "            continue\n        if waiting",
+     "            waiting = None\n        if waiting", "run_that_breaks"),
+    (6, "except Exception as exc:\n            logger.warning(\"Nobody",
+     "except KeyError as exc:\n            logger.warning(\"Nobody", "run_that_breaks"),
+    (6, "    for request in office.book.answered():\n"
+     "        if not office.book.take(request.call_id):",
+     "    found = [(r, office.book.take(r.call_id)) for r in office.book.answered()]\n"
+     "    for request, is_mine in found:\n        if not is_mine:", "not_started"),
 ]  # fmt: skip
 
 
