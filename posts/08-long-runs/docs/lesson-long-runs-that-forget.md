@@ -23,6 +23,10 @@ You get an agent that works, watch it break its own rules in a long run, and fix
 
 ## What you'll learn
 
+[![Watch the explainer for this lesson: 58 seconds, silent, with captions](../../../videos/lesson-08-long-runs-that-forget-poster.png)](../../../videos/lesson-08-long-runs-that-forget.mp4)
+
+*Click the picture to watch: 58 seconds, silent, with captions. Everything it says is in the text below.*
+
 An agent can break your most important rule and still report success. Your rule is in the first message, every folder that the agent reads fills up the conversation, and when it's full, a summary replaces the older part. If the summary misses your rule, the rule is gone. The agent deletes folders under legal hold, and nothing fails.
 
 You fix that in six steps, and write each fix yourself:
