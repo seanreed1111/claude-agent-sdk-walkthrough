@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -28,8 +30,9 @@ from tools_that_work.further.show import LEGEND, edited, in_a_hurry, one_second,
 from tools_that_work.further.slow_rooms import SlowRooms
 from tools_that_work.further.step_7 import with_many_tools
 from tools_that_work.further.step_8 import LAST_LIMIT_MS, PATIENCE, with_a_last_limit
-from tools_that_work.jobs import EASY
+from tools_that_work.jobs import EASY, MAIN
 from tools_that_work.load import answer, further, load_tools
+from tools_that_work.rooms import Booking
 
 ROOT = Path(__file__).parents[1]
 pytestmark = pytest.mark.anyio
@@ -147,7 +150,9 @@ async def test_a_question_that_takes_too_long_says_that_nothing_was_changed(tmp_
     hurried = edited(tmp_path, "hurried", "PATIENCE = 10.0", "PATIENCE = 0.1")
     week = await ask_for_a_week(load_tools(hurried), 1.0)
     assert len(week.calls) == 5
-    assert all(call.failed and "Nothing was changed" in call.result for call in week.calls)
+    assert all(
+        call.failed and "this call has changed nothing" in call.result for call in week.calls
+    )
 
 
 @pytest.mark.parametrize(
@@ -189,13 +194,50 @@ async def test_a_booking_that_is_refused_late_says_why(tmp_path: Path) -> None:
     assert second.failed and "There is no such room" in second.result
 
 
+class SlowerAfterTheFirst(SlowRooms):
+    """The calendar answers the first time at once, and then it takes its time."""
+
+    looks = 0
+
+    def bookings(self) -> Sequence[Booking]:
+        self.looks += 1
+        if self.looks > 1:
+            time.sleep(1)
+        return super().bookings()
+
+
+async def test_while_a_booking_is_on_its_way_nobody_hears_that_nothing_was_changed(
+    tmp_path: Path,
+) -> None:
+    """The second call can't even read the calendar. The booking arrives all the same."""
+    hurried = edited(tmp_path, "hurried", "PATIENCE = 10.0", "PATIENCE = 0.2")
+    system = SlowerAfterTheFirst(EASY.system(), books_after=1.5)
+    given = {"room": "R-01", "day": "2027-03-03", "start": "09:00", "end": "10:00", "title": "X"}
+    calls = await call_tools(load_tools(hurried), system, [("create_booking", given)] * 2)
+    await system.settle()
+    assert len(system.behind.made) == 1
+    assert ["I'm still waiting" in call.result for call in calls] == [True, True]
+
+
+async def test_while_a_booking_is_on_its_way_another_room_is_not_offered(tmp_path: Path) -> None:
+    """The model comes back with another room, and that one is taken."""
+    system = SlowRooms(MAIN.system(), books_after=1.5)
+    given = {"day": "2027-03-03", "start": "10:00", "end": "11:00", "title": "X"}
+    rooms = ("R-02", "R-01")  # a sales call has R-01
+    tries = [("create_booking", {**given, "room": room}) for room in rooms]
+    first, second = await call_tools(load_tools(in_a_hurry(tmp_path)), system, tries)
+    assert "I'm still waiting" in first.result
+    assert not second.failed and second.result == "Booked, in R-02."
+    assert [b.room for b in system.behind.made] == ["R-02"]
+
+
 async def test_a_question_that_is_too_slow_sends_no_booking(tmp_path: Path) -> None:
     system = SlowRooms(EASY.system(), seconds=1.5)
     given = {"room": "R-01", "day": "2027-03-03", "start": "09:00", "end": "10:00", "title": "X"}
     (asked,) = await call_tools(
         load_tools(in_a_hurry(tmp_path)), system, [("create_booking", given)]
     )
-    assert asked.failed and "Nothing was changed" in asked.result
+    assert asked.failed and "this call has changed nothing" in asked.result
     assert system.behind.made == []
 
 

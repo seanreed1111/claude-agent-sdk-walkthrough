@@ -41,8 +41,8 @@ NOT_YET = (
 )
 NO_ANSWER = "No answer, so it may be booked or not. Send the same call again, and I'll look first."
 NOT_NOW = (
-    "The booking system didn't answer. Nothing was changed. Ask once more, and if that fails too, "
-    "tell the person to try later."
+    "The booking system didn't answer, and this call has changed nothing. Ask once more, and if "
+    "that fails too, tell the person to try later."
 )
 logger = logging.getLogger(__name__)
 
@@ -124,19 +124,22 @@ def rooms_server(system: RoomSystem, member: str) -> McpSdkServerConfig:
             return await anyio.to_thread.run_sync(ask, abandon_on_cancel=True)
         raise TooSlow
 
-    on_its_way: dict[Booking, asyncio.Task[None]] = {}  # sent, and not answered yet
+    on_its_way: dict[Booking, asyncio.Task[Booking]] = {}  # sent, and not answered yet
 
-    async def book_once(booking: Booking) -> bool:
-        """Sends the booking, or goes on waiting for the one that was sent. False: no answer yet."""
+    async def send(booking: Booking) -> Booking:
+        await system.book(booking)
+        return booking
+
+    async def book_once(booking: Booking) -> Booking | None:
+        """Sends the booking, or goes on waiting for the one that was sent. None: no answer yet."""
         wish = replace(booking, room="")
-        sent = on_its_way.get(wish) or asyncio.create_task(system.book(booking))
+        sent = on_its_way.get(wish) or asyncio.create_task(send(booking))
         on_its_way[wish] = sent
         answered, _ = await asyncio.wait({sent}, timeout=PATIENCE)  # doesn't cancel it
         if not answered:
-            return False
+            return None
         del on_its_way[wish]
-        sent.result()  # raises what the booking system raised
-        return True
+        return sent.result()  # or raises what the booking system raised
 
     def _never_possible(need: Need) -> str | None:
         """Say it here, before the model has picked a room that it can't book."""
@@ -196,28 +199,31 @@ def rooms_server(system: RoomSystem, member: str) -> McpSdkServerConfig:
         NewBooking.model_json_schema(),
     )
     async def create_booking(given: dict[str, Any]) -> Result:
+        is_sent = False
         try:
             wanted = NewBooking.model_validate(given)  # the schema alone doesn't check dates
             booking = Booking(**wanted.model_dump(), member=member)  # from the program
+            is_sent = replace(booking, room="") in on_its_way  # by an earlier call
             bookings = await in_a_thread(system.bookings)
             if done := next((b for b in bookings if is_same(b, booking)), None):
                 return _text(f"This is booked already, in {done.room}. Nothing more to do.")
-            if any(booking.overlaps(other) for other in bookings):
+            if not is_sent and any(booking.overlaps(other) for other in bookings):
                 others = (await in_a_thread(lambda: others_like(booking)))[:MOST]
                 names = ", ".join(room.id for room in others) or "none"
                 return _text(f"{booking.room} is taken. Free instead: {names}", is_error=True)
-            if not await book_once(booking):
+            booked = await book_once(booking)
+            if booked is None:
                 return _text(NOT_YET, is_error=True)
         except ValidationError as exc:
             return _not_valid(exc, NewBooking)
         except Refused as exc:
             return _text(ADVICE.get(exc.code, f"Refused: {exc.code}"), is_error=True)
-        except TooSlow:
-            return _text(NOT_NOW, is_error=True)
+        except TooSlow:  # the calendar. An earlier call's booking may still arrive
+            return _text(NOT_YET if is_sent else NOT_NOW, is_error=True)
         except TimeoutError:  # the system's own
             return _text(NO_ANSWER, is_error=True)
         except Exception:
             return _broken()
-        return _text("OK")
+        return _text(f"Booked, in {booked.room}.")
 
     return create_sdk_mcp_server("rooms", tools=[find_free_rooms, create_booking])

@@ -194,7 +194,7 @@ The search belongs to Claude Code. It compares words, and nothing in it is scrip
 **Step 8** (`src/tools_that_work/further/step_8.py::118`) is step 6 for a booking system that is slow:
 
 - `find_free_rooms` is marked with `ONLY_READS`, so Claude Code sends several calls at once. `in_a_thread` inside `rooms_server` keeps the blocking client from holding up the event loop, which would undo that.
-- Each question to the system has a limit, `PATIENCE`. When it's over, `TooSlow` becomes a sentence that says that nothing was changed.
+- Each question to the system has a limit, `PATIENCE`. When it's over, `TooSlow` becomes a sentence that says that this call has changed nothing. While a booking of the same wish is on its way, `create_booking` says that instead (`is_sent`).
 - `book_once` sends a booking once. `asyncio.wait` stops waiting without cancelling the request, and a second call for the same wish waits for the first request. So a late answer doesn't lead to a second booking. This holds within one run. Across two runs, only a key that the booking system accepts once would help.
 - `with_a_last_limit` (`src/tools_that_work/further/step_8.py::111`) sets Claude Code's own limit, for a tool that has none. It can't end a function that blocks.
 
