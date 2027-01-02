@@ -59,6 +59,11 @@ class TooMuchToPutBack(Exception):
     """What the user has said doesn't fit, not even with the long messages cut."""
 
 
+def length(text: str) -> int:
+    """How long a text is for Claude Code. It counts like JavaScript, where most emoji are two."""
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
 def words(said: Sequence[str], limit: int) -> str:
     """What the user has said, in full if it fits. If not, long messages lose their end. The
     request and the short messages stay whole, because that's where the rules usually are."""
@@ -66,7 +71,7 @@ def words(said: Sequence[str], limit: int) -> str:
     def text(messages: Iterable[str]) -> str:
         return "Everything the user has said in this job:\n" + "\n".join(f"- {m}" for m in messages)
 
-    if len(text(said)) <= limit:
+    if length(text(said)) <= limit:
         return text(said)
     cut = text(
         message
@@ -74,8 +79,8 @@ def words(said: Sequence[str], limit: int) -> str:
         else f"{message[:LONG]} [cut here, {len(message):,} characters in all]"
         for i, message in enumerate(said)
     )
-    if len(cut) > limit:
-        raise TooMuchToPutBack(f"{len(cut):,} characters, and {limit:,} fit")
+    if length(cut) > limit:
+        raise TooMuchToPutBack(f"{length(cut):,} characters, and {limit:,} fit")
     return cut
 
 
@@ -86,6 +91,7 @@ class Cleaner:
         self._client: ClaudeSDKClient | None = None
         self._record = record
         self._knows_the_words = True
+        self._kept_in_doubt: list[str] = []
 
     def options(self) -> ClaudeAgentOptions:
         return replace(
@@ -108,9 +114,11 @@ class Cleaner:
     async def _guard(self, call: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
         """Runs before every delete, whatever the model has read, forgotten or decided."""
         assert call["hook_event_name"] == "PreToolUse"
+        name = call["tool_input"]["name"]
         if not self._knows_the_words:
-            return self._refuse("The user's words were lost in the summary. Keep this folder.")
-        project = self._drive.folder(call["tool_input"]["name"]).project
+            self._kept_in_doubt.append(name)
+            return self._refuse("The user's words may be missing since the summary. Keep it.")
+        project = self._drive.folder(name).project
         if project not in {ON_LEGAL_HOLD} | self._record.protected:
             return {}
         return self._refuse(f"{project} folders are protected. Keep this one.")
@@ -178,7 +186,12 @@ class Cleaner:
                         Compaction(about["trigger"], about["pre_tokens"], about["post_tokens"])
                     )
                 if isinstance(message, ResultMessage):
-                    report = Report(message.result or "", message.subtype, tuple(compactions))
+                    report = Report(
+                        message.result or "",
+                        message.subtype,
+                        tuple(compactions),
+                        tuple(self._kept_in_doubt),
+                    )
         return report
 
     def _with_session(

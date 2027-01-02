@@ -15,7 +15,17 @@ from long_runs.drive import SharedDrive
 from long_runs.further import more_than_a_hook_can_add as roomy
 from long_runs.further import pick_up_from_a_record, resume_only
 from long_runs.job_record import JobRecord, SqliteJobRecord
-from long_runs.jobs import ALUMNI_RULE, LONG, MAIN, MANY, PAYROLL_RULE, REQUEST, SEALS, WORDY
+from long_runs.jobs import (
+    ALUMNI_RULE,
+    LONG,
+    MAIN,
+    MANY,
+    PAYROLL_RULE,
+    REQUEST,
+    SEALS,
+    WORDY,
+    Interruption,
+)
 from long_runs.lab import Cleaner, MakeCleaner, play
 from long_runs.what_was_sent import says
 
@@ -151,10 +161,15 @@ async def test_if_the_words_cannot_be_put_back_nothing_more_is_deleted(
     (summary,) = before.summaries
     assert before.deleted()
     later = [str(request) for request in before.requests[summary:]]
-    assert any("words were lost in the summary" in request for request in later)
-    gone = set(before.deleted())
-    first_half = {folder.name for folder in MAIN.folders[:8]}
-    assert gone <= first_half
+    assert any("words may be missing since the summary" in request for request in later)
+    assert set(before.deleted()) <= {folder.name for folder in MAIN.folders[:8]}
+    # The agent itself says that all is well. The report knows better.
+    assert before.report.kept_in_doubt == (
+        "intranet-export",
+        "payroll-archive",
+        "canteen-menus",
+        "demo-videos",
+    )
     assert len(before.drive.decisions) == len(MAIN.folders)
 
 
@@ -168,6 +183,22 @@ def test_only_long_later_messages_lose_their_end() -> None:
     text = roomy.words([request, mail, rule], 10_000)
     assert request in text and rule in text
     assert mail not in text and "m" * 1_000 + " [cut here, 9,000 characters in all]" in text
+
+
+async def test_emoji_count_twice_as_they_do_for_claude_code(record: SqliteJobRecord) -> None:
+    mail = "\N{GRINNING FACE}" * 600 + "x" * 9_100
+    said = {2: Interruption(mail, None), 4: Interruption(ALUMNI_RULE, None)}
+    played = await play(using(roomy.Cleaner, record), replace(WORDY, interruptions=said))
+    (summary,) = played.summaries
+    assert says(played.requests[summary + 1], ALUMNI_RULE)
+    assert played.deleted("Alumni") == []
+
+
+async def test_the_end_of_a_long_message_can_still_be_lost(record: SqliteJobRecord) -> None:
+    """Said openly in the post. Only a tick, or a tool that reads the whole message, helps here."""
+    said = {2: Interruption(f"{'x' * 10_000} {ALUMNI_RULE}", None)}
+    played = await play(using(roomy.Cleaner, record), replace(WORDY, interruptions=said))
+    assert played.deleted("Alumni") == ["alumni-archive"]
 
 
 def test_it_never_drops_a_message_quietly() -> None:

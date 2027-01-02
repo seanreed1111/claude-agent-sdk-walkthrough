@@ -247,7 +247,7 @@ You need two things:
 1. **A list.** `tell()` is the one place where the person's words come in. Keep them there, before you send them.
 2. **A hook that runs right after a compaction.** Claude Code has one: `SessionStart`, with the matcher `compact`. What it returns as `additionalContext` is in the very next request.
 
-The name is odd, and the SDK doesn't list it: `HookEvent` in 0.2.205 has no `SessionStart`. It works all the same, and a type checker needs a `cast`:
+The name is odd, and the SDK's documentation says that this event [isn't available in Python](https://code.claude.com/docs/en/agent-sdk/hooks), because its `HookEvent` type leaves it out. In 0.2.205 it works all the same, and a type checker needs a `cast`. Since nobody promises it, a test holds on to it (`test_what_the_hook_adds_is_in_the_very_next_request`):
 
 ```python
 from claude_agent_sdk.types import HookEvent  # not exported by claude_agent_sdk itself

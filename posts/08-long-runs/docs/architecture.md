@@ -152,6 +152,8 @@ It works from this folder only, because your copy and the checks aren't part of 
 
 ## 10. Going further
 
+The `SessionStart` hook isn't an official part of the Python SDK. If an upgrade stops calling it, `tests/test_sdk_facts.py` fails, and `more_than_a_hook_can_add.py` stops deleting after the first summary.
+
 Three more agents live in `src/long_runs/further/`. The steps don't need them, and the blog post explains them.
 
 ```mermaid
@@ -167,7 +169,7 @@ flowchart LR
 
 - `resume_only.py` is step 6 with the SDK's `resume`, and wrong on purpose (`src/long_runs/further/resume_only.py::18`). `_said` and `_protected` are empty in the new process.
 - `pick_up_from_a_record.py` keeps both in a `JobRecord` (`src/long_runs/job_record.py::16`), a protocol with one implementation, `SqliteJobRecord` (`src/long_runs/job_record.py::35`). `run` (`src/long_runs/further/pick_up_from_a_record.py::105`) starts a job or goes on with it, whichever the record calls for. `_what_is_known` (`src/long_runs/further/pick_up_from_a_record.py::88`) is the one text that both moments need: after a compaction it goes through the hook, after a restart into the prompt, because our `SessionStart` hook doesn't run on a resume.
-- `more_than_a_hook_can_add.py` also deals with size. `words` (`src/long_runs/further/more_than_a_hook_can_add.py::62`) shortens long messages and raises when that isn't enough. `_knows_the_words` is switched off before a summary (`src/long_runs/further/more_than_a_hook_can_add.py::127`) and on again once the words are back (`src/long_runs/further/more_than_a_hook_can_add.py::138`). In between, the guard refuses every delete (`src/long_runs/further/more_than_a_hook_can_add.py::108`).
+- `more_than_a_hook_can_add.py` also deals with size. `words` (`src/long_runs/further/more_than_a_hook_can_add.py::67`) shortens long messages and raises when that isn't enough. `_knows_the_words` is switched off before a summary (`src/long_runs/further/more_than_a_hook_can_add.py::135`) and on again once the words are back (`src/long_runs/further/more_than_a_hook_can_add.py::146`). In between, the guard refuses every delete and the report lists them in `kept_in_doubt` (`src/long_runs/further/more_than_a_hook_can_add.py::114`).
 
 If the old session can't be found, both start a new one with the same text. That happens on another machine, and also after a crash in the first moments of a run, because Claude Code writes its file slightly later than it works.
 

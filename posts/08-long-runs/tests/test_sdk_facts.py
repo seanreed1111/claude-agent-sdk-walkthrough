@@ -432,6 +432,19 @@ async def test_our_hook_does_not_run_when_a_session_starts_or_is_resumed() -> No
     assert sources == ["compact"]
 
 
+async def test_a_new_system_prompt_arrives_with_the_next_compaction() -> None:
+    model = Reader(1)
+    with Lab(model) as lab:
+        first = await talk(lab, "go", system_prompt="OLD-RULE")
+        model.pages = 16
+        session = first.results[-1].session_id
+        await talk(lab, "go on", system_prompt="NEW-RULE", resume=session)
+        (summary,) = Run(lab.api.requests).summaries
+        assert all(says(r, "OLD-RULE") for r in lab.api.requests[:summary])
+        after = lab.api.requests[summary + 1 :]
+        assert after and all(says(r, "NEW-RULE") and not says(r, "OLD-RULE") for r in after)
+
+
 async def test_a_call_that_was_cut_off_is_reported_as_unknown() -> None:
     session = str(uuid4())
     with Lab(Reader(3)) as lab:
@@ -461,6 +474,14 @@ async def test_resuming_a_session_that_is_not_on_this_disk_raises() -> None:
 
 
 # --- Going further: too much to put back -----------------------------------------------------
+
+
+@pytest.mark.parametrize(("emoji", "is_whole"), [(5_000, True), (5_001, False)])
+async def test_most_emoji_count_as_two_characters(emoji: int, is_whole: bool) -> None:
+    text = "\N{GRINNING FACE}" * (emoji - 4) + "THE-LAST"
+    run = await read(**on(AFTER_COMPACTION, adds("SessionStart", text), matcher="compact"))
+    (summary,) = run.summaries
+    assert says(run.requests[summary + 1], "THE-LAST") is is_whole
 
 
 @pytest.mark.parametrize("is_one_matcher", [True, False])
