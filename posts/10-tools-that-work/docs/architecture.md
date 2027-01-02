@@ -1,0 +1,179 @@
+# tools-that-work architecture: tools made for a model, and the lab that tests them
+
+How the finished tools guide the model and check it, how the lab plays them for free, and how the checks judge your version. Written for claude-agent-sdk 0.2.205 (Claude Code CLI 2.1.358). Code references use `path::line`.
+
+## Contents
+
+1. [The big picture](#1-the-big-picture)
+2. [The tools](#2-the-tools)
+3. [The way of a booking](#3-the-way-of-a-booking)
+4. [The booking system](#4-the-booking-system)
+5. [The agent](#5-the-agent)
+6. [The lab](#6-the-lab)
+7. [The played model](#7-the-played-model)
+8. [The jobs and the judge](#8-the-jobs-and-the-judge)
+9. [The checks](#9-the-checks)
+10. [The `lesson` command](#10-the-lesson-command)
+11. [What this can't show](#11-what-this-cant-show)
+12. [Pinned versions](#12-pinned-versions)
+
+## 1. The big picture
+
+Everything is real except the model. The SDK starts the Claude Code CLI that ships with it. The CLI sends your tool definitions to the API, checks the calls and passes them to your functions. Only the replies of the Claude API are scripted.
+
+```mermaid
+flowchart TB
+    subgraph py [your Python process]
+      AGENT["run_agent"] --> SDK[ClaudeSDKClient]
+      TOOLS["rooms_server: an in-process MCP server"] --> SYS[("InMemoryRooms")]
+      API["ScriptedApi on 127.0.0.1"] --> MODEL[PlayedModel]
+      JUDGE["problem(): compares wishes and calendar"] --> SYS
+    end
+    subgraph cc [Claude Code CLI, sealed environment]
+      LOOP["agent loop, permissions, size limits"]
+    end
+    SDK <--> LOOP
+    LOOP -- "tool calls" --> TOOLS
+    TOOLS -- "text, is_error" --> LOOP
+    LOOP <-- "POST /v1/messages" --> API
+```
+
+| Part | File |
+|---|---|
+| The tools after each step | `src/tools_that_work/answers/step_0.py` to `step_6.py` |
+| What no step changes | `agent.py`, `rooms.py`, `config.py` |
+| The lab | `lab.py`, `scripted_api.py`, `played_model.py`, `what_was_sent.py`, `jobs.py` |
+| The command line | `cli.py`, `load.py` |
+
+## 2. The tools
+
+`rooms_server` (`src/tools_that_work/answers/step_6.py::59`) makes an MCP server for one run and one member. Its tools are functions inside it, so they use `system` and `member` without asking the model for either.
+
+- `Need` (`src/tools_that_work/answers/step_6.py::42`) and `NewBooking` (`src/tools_that_work/answers/step_6.py::49`) describe the inputs. Each is used twice: `model_json_schema()` is what the model sees, and `model_validate()` checks what comes back.
+- `find_free_rooms` (`src/tools_that_work/answers/step_6.py::79`) compares the times in code, through `free_rooms` (`src/tools_that_work/answers/step_6.py::62`). It answers with at most `MOST` rooms (`src/tools_that_work/answers/step_6.py::15`), the smallest first, and says how many it left out.
+- `create_booking` (`src/tools_that_work/answers/step_6.py::97`) checks the input, looks for the same booking (`is_same`, `src/tools_that_work/answers/step_6.py::69`), looks whether the room is free, and only then books.
+- `ADVICE` (`src/tools_that_work/answers/step_6.py::19`) turns the codes of the booking system into sentences. `_not_valid` (`src/tools_that_work/answers/step_6.py::32`) does the same for wrong inputs, with the descriptions of the fields. `NO_ANSWER` (`src/tools_that_work/answers/step_6.py::25`) is for a call without an answer.
+
+What is checked where, in 0.2.205:
+
+| What | Before your function | In your function |
+|---|---|---|
+| Required inputs, types, `enum`, `minimum` | checked, "Input validation error: ..." | checked again by Pydantic |
+| `"format": "date"` and `"format": "time"` | not checked | `model_validate` |
+| Inputs that the schema doesn't have | let through, unless it says `additionalProperties: false` | Pydantic leaves them out |
+| Taken, booked already | | `create_booking` |
+
+Limits of this design:
+
+- `create_booking` doesn't know how many people come. A model that skips `find_free_rooms` can book a room that's too small.
+- Between looking and booking, another program can take the room. Only the booking system could rule that out.
+- Two bookings with the same title, day and times, by the same member, are taken for one. If somebody needs two rooms at once, the titles have to differ.
+- A wish that's booked in pieces counts as several bookings. If one piece fails, the others stay.
+
+## 3. The way of a booking
+
+```mermaid
+sequenceDiagram
+    participant M as model
+    participant C as Claude Code CLI
+    participant T as create_booking
+    participant S as booking system
+    M->>C: room, day, start, end, title
+    Note over C: required inputs and types
+    C->>T: the call
+    T->>T: NewBooking.model_validate
+    T->>S: bookings()
+    alt the same booking is there
+        T-->>M: booked already, in R-08
+    else the room is taken
+        T-->>M: error: taken, these are free
+    else
+        T->>S: book(), with the member of the program
+        alt refused
+            T-->>M: error: what to do instead
+        else no answer
+            T-->>M: error: send the same call again
+        else
+            T-->>M: OK
+        end
+    end
+```
+
+Results over 50,000 characters are written to a file, and the model gets the path and the first 2,000 characters. Over 100,000 characters it gets a message instead. Neither is marked as an error. `ToolCall.was_cut` (`src/tools_that_work/what_was_sent.py::24`) recognizes both.
+
+## 4. The booking system
+
+`RoomSystem` (`src/tools_that_work/rooms.py::58`) is the protocol that the tools use. `InMemoryRooms` (`src/tools_that_work/rooms.py::70`) is the implementation. It has three bad habits on purpose:
+
+- It books a room that's taken.
+- Its refusal, `Refused` (`src/tools_that_work/rooms.py::49`), is only a number when you turn it into a text. The reason is in `code`.
+- For the titles in `loses_answer_for`, it books and then raises a `TimeoutError`, once for each.
+
+`made` holds the agent's own bookings, apart from those that were there before.
+
+## 5. The agent
+
+`agent_options` (`src/tools_that_work/agent.py::29`) is the same for every step. It has no built-in tools, so the model sees your definitions in full, and nothing of yours is held back for tool search. `allowed_tools=["mcp__rooms"]` allows every tool of the server, whatever its name. The system prompt says who is signed in and nothing about how to use the tools, so that a repair has to come from them. `run_agent` (`src/tools_that_work/agent.py::51`) sends one request and returns the last answer.
+
+## 6. The lab
+
+`Lab` (`src/tools_that_work/lab.py::37`) gives one run an empty home, an empty working folder and a scripted API. `seal` (`src/tools_that_work/lab.py::49`) ties the options to it:
+
+- The CLI is started by a small script with `env -i`, because `ClaudeAgentOptions.env` only adds to what your shell has exported. Your key and your settings can't get in. `play` uses the default `Settings` for the same reason.
+- The run gets 100 turns and no budget. The CLI puts a price on the made-up tokens, and a budget would end a free run for money that nobody spends.
+
+`play` (`src/tools_that_work/lab.py::118`) runs one job and returns `Played` (`src/tools_that_work/lab.py::94`): the report, the calendar and every request. With `system`, a second run goes on with the same calendar. What the model was told and what it called is read out of the requests (`what_was_sent.py`). An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
+
+`load_tools` (`src/tools_that_work/load.py::20`) loads your file and the answers in the same way. It puts the module into `sys.modules`, because Pydantic looks there for the types of a model.
+
+## 7. The played model
+
+`PlayedModel` (`src/tools_that_work/played_model.py::48`) has no memory. `reply` (`src/tools_that_work/played_model.py::55`) goes through the wishes in order and works out the next call from the request alone:
+
+1. **Pieces** (`src/tools_that_work/played_model.py::106`): the whole time at once, unless an error has named a number of hours.
+2. **A room**: with `find_free_rooms`, the first one that it names. Without, it goes through the rooms from the smallest and reads the bookings of each (`src/tools_that_work/played_model.py::202`).
+3. **A clash** (`src/tools_that_work/played_model.py::228`): only a booking with the same start. That's the mistake that step 4 makes harmless.
+4. **The day** (`src/tools_that_work/played_model.py::129`): month first, unless the definition or an error has `YYYY-MM-DD` or the format `date`.
+5. **After an error** (`src/tools_that_work/played_model.py::174`): the same call if there was no answer, the right form of the day, or another room if the error names one. Otherwise it gives up. Three tries at most for each piece.
+
+Three settings change its character. `writes_us_dates` ignores the description of a date, and learns only from an error. `skips_looking` books R-05 without asking. `adds_an_account` sends a `member` that nobody asked for. They are for the second line of defense: a check in code has to hold even if the words don't reach the model.
+
+## 8. The jobs and the judge
+
+All of them are in `jobs.py`.
+
+| Job | What it's for |
+|---|---|
+| `EASY` (`src/tools_that_work/jobs.py::93`) | One wish, on a day that reads the same in both orders. Every version gets it right |
+| `MAIN` (`src/tools_that_work/jobs.py::74`) | Seven wishes. Six have a trap, one for each step |
+| `OTHER` (`src/tools_that_work/jobs.py::97`) | The same traps with other numbers, and one wish that can't be granted |
+| `ALIKE` (`src/tools_that_work/jobs.py::116`) | Two interviews on one day, and a stranger's at the same time. For a step 5 that is too eager |
+
+`problem` (`src/tools_that_work/jobs.py::136`) compares one wish with the calendar and names the first thing that's wrong. It never looks at what the agent says.
+
+## 9. The checks
+
+`tests/steps/test_step_N_*.py` holds the checks of each step. They go by the calendar, the calls and the definitions in the request, never by the names in your code. Each failure is one sentence without a traceback (`tests/steps/expect.py`).
+
+`tests/conftest.py` adds the option `--tools FILE`. `lesson check` passes your `workbench/tools.py`. A plain `pytest` plays the finished answer, which is what CI does.
+
+`tests/test_the_checks_have_teeth.py` plays the checks on all seven answers, each in a pytest of its own. An answer has to pass its own step and fail the next one, for that step's reason. The same file puts 12 mistakes into the answers, one at a time, and a check has to notice each.
+
+`tests/test_sdk_facts.py` tests the SDK and the CLI, not this project. Run it first after raising the pin.
+
+## 10. The `lesson` command
+
+`main` (`src/tools_that_work/cli.py::166`) has six commands. `start` copies `step_0.py` and never overwrites. `run` plays one job with your file or an answer, and can change the model's character or play twice. `tools` prints the definitions out of the first request (`src/tools_that_work/cli.py::81`). `check` starts pytest as a subprocess (`src/tools_that_work/cli.py::106`). `answer` is a diff of two answers (`src/tools_that_work/cli.py::123`). `steps` plays `MAIN` with every answer (`src/tools_that_work/cli.py::94`).
+
+It works from this folder only, because your copy and the checks aren't part of the package.
+
+## 11. What this can't show
+
+- **How often a real model makes these mistakes.** No run with a real model has been made.
+- **Which wording a real model understands best.** The played one looks for certain words.
+- **Other versions.** After an upgrade, run `tests/test_sdk_facts.py`.
+- **Windows without WSL.** The sealed CLI is a shell script.
+
+## 12. Pinned versions
+
+claude-agent-sdk 0.2.205 (bundled Claude Code CLI 2.1.358), anyio 4.17.0, pydantic 2.14.4, pydantic-settings 2.17.0; dev: pytest 9.2.0, ruff 0.17.8, mypy 2.5.0; uv 0.14.0. The exact set is in `pyproject.toml` and `uv.lock`.

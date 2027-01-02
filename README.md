@@ -6,7 +6,7 @@ Runnable code for a series of blog posts that build one AI agent, step by step, 
 
 Most Python projects pin their dependencies and then forget them. Old versions pile up, some of them have published security problems, and checking them by hand is slow, so it rarely happens.
 
-This repository builds an agent, `dep-doctor`, that takes on that chore: first it finds the problems, then it fixes them and proves nothing broke. Posts 1 and 2 each give it a new ability and explain the part of the Claude Agent SDK behind it. Post 3 turns to the reader: how to review an agent script somebody else wrote. Post 4 splits the work between several agents, post 5 opens the agent to many users at once, post 6 shows how agents fail and how code stops them, and post 7 records each run so that a failure can be found, understood and played again. Folder 8 is a lesson to work through yourself, with a new example: an agent that forgets its rules when a run gets long. Every post's code is here as a complete, tested program that you can run on its own.
+This repository builds an agent, `dep-doctor`, that takes on that chore: first it finds the problems, then it fixes them and proves nothing broke. Posts 1 and 2 each give it a new ability and explain the part of the Claude Agent SDK behind it. Post 3 turns to the reader: how to review an agent script somebody else wrote. Post 4 splits the work between several agents, post 5 opens the agent to many users at once, post 6 shows how agents fail and how code stops them, and post 7 records each run so that a failure can be found, understood and played again. Folders 8 and 10 are lessons to work through yourself, with new examples: an agent that forgets its rules when a run gets long, and an agent that books the wrong rooms with tools that all work. Every post's code is here as a complete, tested program that you can run on its own.
 
 ## Tech stack at a glance
 
@@ -33,6 +33,7 @@ Each post's folder has its own `pyproject.toml` with exact versions and its own 
 | 6. [Why AI agents fail, and the failures you can stop in code](https://seanreed1111.github.io/blog/why-ai-agents-fail-and-how-to-stop-it-in-code/) | [`posts/06-failure-modes`](posts/06-failure-modes) | To be held to a request, a record and a second opinion: ten common failures, each shown and then stopped |
 | 7. [Log, trace, checkpoint and replay a Claude agent run in Python](https://seanreed1111.github.io/blog/claude-agent-sdk-log-trace-checkpoint-and-replay/) | [`posts/07-record-and-replay`](posts/07-record-and-replay) | To leave a record of each run: an error line for every known failure, and a replay that needs no model |
 | 8. Long runs that forget their rules (post not written yet) | [`posts/08-long-runs`](posts/08-long-runs) | Nothing new. A hands-on lesson on claude-agent-sdk 0.2.205: a new example agent forgets its rules in a long run, and the reader fixes it in six checked steps |
+| 10. Tools the model uses well (a lesson, no blog post yet) | [`posts/10-tools-that-work`](posts/10-tools-that-work) | A new example, and a hands-on lesson on claude-agent-sdk 0.2.205: an agent books the wrong rooms with tools that all work, and the reader fixes the tools in six checked steps |
 
 Post 1 also has one branch per part (`part-1-first-agent` to `part-5-validation`), which the post links to. Its folder holds the same code as the last of them.
 
