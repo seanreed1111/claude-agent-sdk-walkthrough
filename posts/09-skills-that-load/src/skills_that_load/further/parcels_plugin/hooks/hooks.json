@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "touch a-command-ran-here.txt" }] }
+    ]
+  }
+}

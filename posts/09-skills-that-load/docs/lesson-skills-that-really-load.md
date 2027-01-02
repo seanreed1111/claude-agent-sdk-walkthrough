@@ -180,7 +180,7 @@ Nothing in the run says so: no error, no warning, and the result is `success`. T
 
 Here is what is wrong in the broken version:
 
-1. **The folder is never searched.** The agent starts from [`base_options`](../src/skills_that_load/base_options.py), which sets `setting_sources=[]`, like all agents in this series, so that nobody's settings or hooks come along. That also switches off the search for your skills. `skills="all"` then means all, and none of yours.
+1. **The folder is never searched.** Claude Code doesn't look for skills next to your code. It looks in plugins, and in `.claude/skills/`. The second place is switched off here, because the agent starts from [`base_options`](../src/skills_that_load/base_options.py), which sets `setting_sources=[]`, like all agents in this series, so that nobody's settings or hooks come along. `skills="all"` then means all, and none of yours.
 2. **The tool is missing.** The model opens a skill with the tool `Skill`. `base_options` has `tools=[]`, and without the tool, Claude Code leaves out the whole list. (`tools=` is only about the tools that Claude Code brings along. The six tools of the desk come from an MCP server, and stay whatever you write here.)
 3. **`"all"` is too much.** Once the first two work, `"all"` also lists the skills that Claude Code brings along for programming. Here those are 13 more, and about 2,000 more tokens in every request, for an agent that answers customers.
 
@@ -381,7 +381,7 @@ skills = usage.get("skills") or {}  # None when there are no skills at all
 names = {skill["name"] for skill in skills.get("skillFrontmatter", [])}
 ```
 
-It works right after the client has connected. No model is called for it, so you don't pay for it. Claude Code does ask the API to count tokens, a few small requests that are free. So it needs the network, and it adds a moment to every start.
+It works right after the client has connected. No model is called for it, so you don't pay for it. Claude Code does try to have the API count tokens, a few small requests that are free, and answers all the same if that fails. It adds a moment to every start.
 
 **Your task.** In `run()`, before the first `query()`, compare your list of skills with what the model is offered. If one is missing, don't send anything. Return a `Report` with the outcome `"skills missing"` and the names in `missing`.
 
@@ -532,11 +532,11 @@ flowchart TB
 
 This part names three things that the six steps leave open. Each has a test in [`tests/test_sdk_facts.py`](../tests/test_sdk_facts.py) that shows it.
 
-**A long run.** When the conversation gets too long, Claude Code replaces it with a summary ([lesson 8](../../08-long-runs/docs/lesson-long-runs-that-forget.md)). A skill that was open comes back after that by itself, but a long one comes back without its end. The docs give the limit as 5,000 tokens for each skill, and 25,000 for all of them. So put the rules that matter at the top of a `SKILL.md`.
+**A long run.** When the conversation gets too long, Claude Code replaces it with a summary ([lesson 8](../../08-long-runs/docs/lesson-long-runs-that-forget.md)). A skill that was open comes back after that by itself, but a long one comes back without its end. The docs give the limit as 5,000 tokens for each skill, and 25,000 for all of them. So put the rules that matter at the top of a `SKILL.md`. `uv run lesson further long-day` plays it, and [`further/step_7`](../src/skills_that_load/further/step_7/agent.py) has the agent open its skills again.
 
 **Many skills.** The list has a budget too. Of 150 skills with descriptions of about 240 characters, all names arrived and some of the descriptions didn't. A skill without a description is back at step 3.
 
-**Somebody else's skill.** A `SKILL.md` can have a line `allowed-tools`. Once the skill is open, those tools go through without asking, even if your program never allowed them. Read that line before you load a skill that you didn't write. A guard like the one in step 6 still runs.
+**Somebody else's skill.** A `SKILL.md` can have a line `allowed-tools`. Once the skill is open, those tools go through without asking, even if your program never allowed them. Read that line before you load a skill that you didn't write. A guard like the one in step 6 still runs. A whole plugin can bring more than that: its hooks are commands that run on your machine, whatever `setting_sources` says. `uv run lesson further plugin` shows it, and [`further/step_8`](../src/skills_that_load/further/step_8/agent.py) stops both.
 
 ## Try next
 

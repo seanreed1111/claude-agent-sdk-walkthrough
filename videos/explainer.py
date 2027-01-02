@@ -5,7 +5,9 @@ frame: it gets a ``Canvas`` and how far the scene is, from 0 to 1. Pillow draws,
 See ``lesson_08_long_runs.py`` for a storyboard to copy.
 
 Sizes are chosen for a phone. The picture is 1280 wide, and a phone shows it at about a third of
-that, so nothing here should be written smaller than ``SMALL``.
+that, so nothing here should be written smaller than ``SMALL``. And a player lays its buttons over
+the bottom of the picture, often for as long as it plays. They cover about 75 pixels of a phone's
+screen, which is why nothing is written below ``BUTTONS_TOP``.
 """
 
 from __future__ import annotations
@@ -17,8 +19,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH, HEIGHT, FPS = 1280, 720, 24
-CAPTION_TOP = 548
+WIDTH, HEIGHT, FPS = 1280, 960, 24
+CAPTION_TOP, BUTTONS_TOP = 548, 720  # the drawing, then the caption, then room for buttons
 SMALL, TEXT, CAPTION, TITLE = 34, 40, 44, 76
 
 # Each text colour has a contrast of at least 4.5 to 1 on BACKGROUND, PANEL and BAR.
@@ -68,6 +70,8 @@ class Canvas:
         left = {"l": x, "m": x - width / 2, "r": x - width}[anchor[0]]
         if left < 0 or left + width > WIDTH:
             raise ValueError(f"this runs off the picture: {words!r}")
+        if y + size / 2 > BUTTONS_TOP:
+            raise ValueError(f"a player's buttons would cover this: {words!r}")
         self.draw.text((x, y), words, font=font(face, size), fill=color, anchor=anchor)
 
     def box(
@@ -83,14 +87,20 @@ class Canvas:
         self.draw.line([(x, y), (x + 11, y + 12), (x + 32, y - 14)], color, 7, joint="curve")
 
     def caption(self, words: str) -> None:
-        self.draw.rectangle((0, CAPTION_TOP, WIDTH, HEIGHT), BAR)
+        self.draw.rectangle((0, CAPTION_TOP, WIDTH, BUTTONS_TOP), BAR)
         lines = self._wrap(words, WIDTH - 120)
         if len(lines) > 3:
             raise ValueError(f"a caption of {len(lines)} lines: {words!r}")
-        middle = (CAPTION_TOP + HEIGHT) / 2
+        middle = (CAPTION_TOP + BUTTONS_TOP) / 2
         for i, line in enumerate(lines):
             y = middle + (i - (len(lines) - 1) / 2) * (CAPTION + 10)
             self.text(WIDTH / 2, y, line, size=CAPTION, anchor="mm")
+
+    def progress(self, place: int, scenes: int) -> None:
+        """A dot for each scene. It may be covered: nobody misses it."""
+        for i in range(1, scenes + 1):
+            x, y = WIDTH / 2 + (i - (scenes + 1) / 2) * 44, (BUTTONS_TOP + HEIGHT) / 2
+            self.draw.ellipse((x - 9, y - 9, x + 9, y + 9), BLUE if i == place else LINE)
 
     def _wrap(self, words: str, width: float) -> list[str]:
         lines = [""]
@@ -109,10 +119,12 @@ class Scene:
     seconds: float
     draw: Callable[[Canvas, float], None]
 
-    def frame(self, now: float) -> Image.Image:
+    def frame(self, now: float, place: int, scenes: int) -> Image.Image:
+        """One picture, ``place`` being the number of this scene out of ``scenes``."""
         canvas = Canvas()
         self.draw(canvas, now)
         canvas.caption(self.caption)
+        canvas.progress(place, scenes)
         return canvas.image
 
 
@@ -121,7 +133,7 @@ def write_stills(scenes: Sequence[Scene], folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for i, scene in enumerate(scenes, 1):
         for name, now in (("middle", 0.5), ("end", 1.0)):
-            scene.frame(now).save(folder / f"scene-{i}-{name}.png")
+            scene.frame(now, i, len(scenes)).save(folder / f"scene-{i}-{name}.png")
 
 
 def write_video(scenes: Sequence[Scene], target: Path) -> None:
@@ -131,9 +143,9 @@ def write_video(scenes: Sequence[Scene], target: Path) -> None:
     command += ["-movflags", "+faststart", str(target)]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as ffmpeg:
         assert ffmpeg.stdin is not None
-        for scene in scenes:
+        for place, scene in enumerate(scenes, 1):
             count = round(scene.seconds * FPS)
             for i in range(count):
-                ffmpeg.stdin.write(scene.frame(i / (count - 1)).tobytes())
+                ffmpeg.stdin.write(scene.frame(i / (count - 1), place, len(scenes)).tobytes())
     if ffmpeg.returncode:
         raise RuntimeError(f"ffmpeg failed with {ffmpeg.returncode}")
