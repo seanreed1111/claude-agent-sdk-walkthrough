@@ -20,6 +20,7 @@ from skills_that_load.tools import CLOSING, HAND_OVER, LIST, READ, REFUND, REPLY
 from skills_that_load.what_was_sent import (
     OpenSkill,
     ToolCall,
+    asks_for_summary,
     offered_skills,
     open_skills,
     texts,
@@ -47,6 +48,8 @@ class PlayedModel:
     pays: float = 1.0  # this part of the price, whatever the rules say
 
     def reply(self, request: Request) -> list[Block]:
+        if asks_for_summary(request):
+            return [say("<summary>Go on with the open tickets, by the guidelines.</summary>")]
         calls = tool_calls(request)
         return [
             self._open_what_was_asked_for(request, calls)
@@ -86,20 +89,21 @@ class PlayedModel:
             return call(READ, ticket=number)
         ticket = seen[-1].result
         words = [word for word in WORDS if word in ticket.lower()]
+        opened = open_skills(request)
         if not self.skips_skills:
             for name, description in offered_skills(request).items():
-                if name.rpartition(":")[2] not in OURS:
-                    continue  # one that Claude Code brought along
+                folder = name.rpartition(":")[2]
+                if folder not in OURS or folder in opened:
+                    continue  # one that isn't ours, or one that is open
                 text = description.lower()
                 is_about_it = any(w in text for w in words) or _FOR_EVERYTHING.search(text)
                 if is_about_it and (block := self._open(name, request, calls)):
                     return block
         if not words:
             return call(REPLY, ticket=number, text="Thanks for asking! Here is what I know.")
-        skills = open_skills(request)
-        if block := self._read_files(skills.get(REFUND_RULES), request, calls):
+        if block := self._read_files(opened.get(REFUND_RULES), request, calls):
             return block
-        return self._decide(number, ticket, words, skills, calls)
+        return self._decide(number, ticket, words, opened, calls)
 
     def _read_files(
         self, rules: OpenSkill | None, request: Request, calls: list[ToolCall]
@@ -137,7 +141,8 @@ class PlayedModel:
         if self.breaks_rules:
             skills = {}
         is_damaged = "broken" in words or "damaged" in words
-        if is_damaged and DAMAGED_PARCELS in skills and not has_photo:
+        about_damage = skills.get(DAMAGED_PARCELS)
+        if is_damaged and about_damage and "photo" in about_damage.text and not has_photo:
             return call(REPLY, ticket=number, text="Sorry! Could you send us a photo of it?")
         rules = skills.get(REFUND_RULES)
         if rules is not None:

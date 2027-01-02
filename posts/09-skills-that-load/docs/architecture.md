@@ -13,8 +13,9 @@ How the finished agent makes sure that its skills are there, opened and followed
 7. [The jobs](#7-the-jobs)
 8. [The checks](#8-the-checks)
 9. [The `lesson` command](#9-the-lesson-command)
-10. [What this can't show](#10-what-this-cant-show)
-11. [Pinned versions](#11-pinned-versions)
+10. [Steps 7 and 8](#10-steps-7-and-8)
+11. [What this can't show](#11-what-this-cant-show)
+12. [Pinned versions](#12-pinned-versions)
 
 ## 1. The big picture
 
@@ -119,40 +120,41 @@ It has two ways to look at a ticket. `read` gives the model a text. `ticket` giv
 
 ## 5. The lab
 
-`Lab` (`src/skills_that_load/lab.py::56`) gives one run an empty home, an empty working folder and a scripted API. `seal` (`src/skills_that_load/lab.py::68`) ties the agent's options to it:
+`Lab` (`src/skills_that_load/lab.py::62`) gives one run an empty home, an empty working folder and a scripted API. `seal` (`src/skills_that_load/lab.py::74`) ties the agent's options to it:
 
 - The CLI is started by a small script with `env -i`, because `ClaudeAgentOptions.env` only adds to what your shell has exported. Your key and your settings can't get in. `play` uses the default `Settings` for the same reason.
 - The working folder is empty, which matters once the model has `Read`: Claude Code lets it read everything there without a rule.
 - The run gets 80 turns and no budget. The CLI puts a price on the made-up tokens, and a budget would end a free run for money that nobody spends.
 
-`play` (`src/skills_that_load/lab.py::159`) runs one job and returns `Played` (`src/skills_that_load/lab.py::120`): the report, the desk and every request. What the model was told and what it opened is read out of the requests (`what_was_sent.py`), never out of the agent's own report. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
+`play` (`src/skills_that_load/lab.py::177`) runs one job and returns `Played` (`src/skills_that_load/lab.py::133`): the report, the desk and every request. What the model was told and what it opened is read out of the requests (`what_was_sent.py`), never out of the agent's own report. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
 
-`spoiled_copy` (`src/skills_that_load/lab.py::222`) copies an agent's folder and damages one skill in it: `rename_the_file` (`src/skills_that_load/lab.py::229`) or `start_with_an_empty_line` (`src/skills_that_load/lab.py::234`). Your own folder isn't touched. `set_other_limits` changes the two numbers in the same way. The functions `without_the_skill_tool`, `with_misspelled_names` and `with_a_hook_that_refuses_skills` change the options on their way to Claude Code, as a mistake in `options()` would.
+`spoiled_copy` (`src/skills_that_load/lab.py::263`) copies an agent's folder and damages one skill in it: `rename_the_file` (`src/skills_that_load/lab.py::270`) or `start_with_an_empty_line` (`src/skills_that_load/lab.py::275`). Your own folder isn't touched. `set_other_limits` changes the two numbers in the same way. The functions `without_the_skill_tool`, `with_misspelled_names` and `with_a_hook_that_refuses_skills` change the options on their way to Claude Code, as a mistake in `options()` would.
 
 `ScriptedApi` (`src/skills_that_load/scripted_api.py::89`) also remembers calls that aren't for a model. That's how `tests/test_sdk_facts.py` knows that `get_context_usage()` sends token counts and nothing else.
 
 ## 6. The played model
 
-`PlayedModel` (`src/skills_that_load/played_model.py::41`) has no memory. `reply` (`src/skills_that_load/played_model.py::49`) works out the next call from the request alone:
+`PlayedModel` (`src/skills_that_load/played_model.py::42`) has no memory. `reply` (`src/skills_that_load/played_model.py::50`) works out the next call from the request alone:
 
 1. Did the person or a refusal say "Open the skill X"? Then open it, once.
 2. List the tickets, and read the first one that is open.
-3. Does a listed skill's description have a word that the ticket has too? Then open it (`src/skills_that_load/played_model.py::83`).
-4. Do the opened rules mention `limits.json`? Then read it, if there's a tool for it (`src/skills_that_load/played_model.py::104`).
-5. Decide by the rules that are in the request (`src/skills_that_load/played_model.py::116`). Without any, refund everything.
+3. Does a listed skill's description have a word that the ticket has too? Then open it (`src/skills_that_load/played_model.py::86`).
+4. Do the opened rules mention `limits.json`? Then read it, if there's a tool for it (`src/skills_that_load/played_model.py::108`).
+5. Decide by the rules that are in the request (`src/skills_that_load/played_model.py::120`). Without any, refund everything.
 
 Four settings change its character. `skips_skills` never does point 3. `breaks_rules` reads the rules and refunds anyway. `pays` makes it write another amount than the price, and `also_reads` has it try files that are none of its business. It never opens a skill that Claude Code brought along, so that a wrong `skills=` fails for its own reason. Point 3 is where it differs most from a real model, which goes by the meaning of a description and not by single words. It's the worst case on purpose, and the lesson says so.
 
 ## 7. The jobs
 
-All of them are in `jobs.py`. `right_action` (`src/skills_that_load/jobs.py::66`) says what the rules want for a ticket.
+All of them are in `jobs.py`. `right_action` (`src/skills_that_load/jobs.py::78`) says what the rules want for a ticket.
 
 | Job | What it's for |
 |---|---|
-| `SIMPLE` (`src/skills_that_load/jobs.py::39`) | Two questions that need no skill. Every version gets it right, and no skill should be opened |
+| `SIMPLE` (`src/skills_that_load/jobs.py::51`) | Two questions that need no skill. Every version gets it right, and no skill should be opened |
 | `MAIN` (`src/skills_that_load/jobs.py::25`) | Seven tickets. Without the skills, four answers are wrong |
-| `OTHER` (`src/skills_that_load/jobs.py::48`) | Other tickets and numbers, right at the limits, so that a fix can't go by the ticket number |
-| `asking_for` (`src/skills_that_load/jobs.py::60`) | The main job, with a person who names the skill to open. So step 1 can be checked before the descriptions are good |
+| `OTHER` (`src/skills_that_load/jobs.py::60`) | Other tickets and numbers, right at the limits, so that a fix can't go by the ticket number |
+| `LONG_DAY` (`src/skills_that_load/jobs.py::39`) | Eighteen tickets with long mails, for step 7 of the blog post |
+| `asking_for` (`src/skills_that_load/jobs.py::72`) | The main job, with a person who names the skill to open. So step 1 can be checked before the descriptions are good |
 
 The limits stand in `jobs.py` and in every `limits.json`, and in no `SKILL.md`. `tests/test_desk.py` holds on to that.
 
@@ -168,17 +170,41 @@ The limits stand in `jobs.py` and in every `limits.json`, and in no `SKILL.md`. 
 
 ## 9. The `lesson` command
 
-`main` (`src/skills_that_load/cli.py::194`) has five commands. `start` copies `step_0/` and never overwrites. `run` plays one job with your folder or an answer. `check` starts pytest as a subprocess (`src/skills_that_load/cli.py::126`). `answer` is a diff of two answers, over all files (`src/skills_that_load/cli.py::153`). `steps` plays `MAIN` with every answer, then with a renamed skill, then with a model that breaks the rules (`src/skills_that_load/cli.py::104`).
+`main` (`src/skills_that_load/cli.py::267`) has six commands. `start` copies `step_0/` and never overwrites. `run` plays one job with your folder or an answer. `check` starts pytest as a subprocess (`src/skills_that_load/cli.py::197`). `answer` is a diff of two answers, over all files (`src/skills_that_load/cli.py::224`). `steps` plays `MAIN` with every answer, then with a renamed skill, then with a model that breaks the rules (`src/skills_that_load/cli.py::121`). `further` plays the long day or the plugin.
 
 It works from this folder only, because your copy and the checks aren't part of the package.
 
-## 10. What this can't show
+## 10. Steps 7 and 8
+
+`further/` belongs to the blog post and not to the lesson. `step_7/` and `step_8/` are whole agents like the answers, each with one more change.
+
+**Step 7** (`src/skills_that_load/further/step_7/agent.py::31`) is for a conversation that gets summed up. Claude Code puts an open skill back afterwards, up to 5,000 tokens of it, and tells the model when it has cut one. `_note_summary` (`src/skills_that_load/further/step_7/agent.py::66`) runs before the summary and marks every open skill. Until the model has opened them again, `_guard` refuses a refund. It doesn't know which ones were cut, so it asks for all of them.
+
+**Step 8** (`src/skills_that_load/further/step_8/agent.py::43`) is for a plugin from somebody else:
+
+- `SETTINGS` (`src/skills_that_load/further/step_8/agent.py::28`) switches off the hooks that a plugin or a skill brings, and commands inside the text of a skill. Hooks that the program registers are functions, and stay on. Its deny rules are for `@/some/file` in the text of a skill, which brings the file along without asking any hook.
+- `_guard_read` (`src/skills_that_load/further/step_8/agent.py::103`) checks each path itself, because `allowed-tools` in a skill goes past the rule in the agent's own `allowed_tools`, and not past a hook. It only sees calls that the model makes.
+- `strict_mcp_config=True` in `base_options` keeps out a plugin's MCP server.
+- `what_it_brings` (`src/skills_that_load/further/what_it_brings.py::16`) isn't part of the agent. It lists everything in a plugin that is more than a name, a description and a text, for a person to read and for a test to hold on to.
+
+`parcels_plugin/` is the made-up plugin from somebody else. Its command only makes an empty file in the lab's temporary folder. The lab adds it with `with_a_plugin_from` (`src/skills_that_load/lab.py::246`), and `Played.left_behind` shows whether the command ran.
+
+For the long day, `DeskWithLongMails` (`src/skills_that_load/lab.py::125`) makes each ticket about 18,000 characters long, `with_a_small_window` (`src/skills_that_load/lab.py::240`) sets the smallest window that Claude Code accepts, and `add_notes_before_the_rules` (`src/skills_that_load/lab.py::287`) makes a skill too long to come back whole. The played model ignores Claude Code's note about the cut, which a real model may well follow.
+
+Limits of step 8:
+
+- It guards `Read` because that is the only tool whose reach a skill could widen here. An agent with more tools needs a guard for each of them.
+- The deny rules name a few places where secrets usually are. Any other file that the program can read can still come along with an `@` in a skill's text. `what_it_brings` lists those, and a person has to look.
+- A plugin can put an output style into every request, take tools away with `disallowed-tools`, or start another agent from its `settings.json`. Nothing in the agent stops that, and the list names the files.
+- The text of a skill is an instruction to the model, which no setting can check.
+
+## 11. What this can't show
 
 - **How often a real model opens a skill.** No run with a real model has been made.
 - **That a model follows what it opened.** The checks show that the text is in the request. Only the guard is independent of the model.
 - **Other versions.** After an upgrade, run `tests/test_sdk_facts.py`.
 - **Windows without WSL.** The sealed CLI is a shell script.
 
-## 11. Pinned versions
+## 12. Pinned versions
 
 claude-agent-sdk 0.2.205 (bundled Claude Code CLI 2.1.358), anyio 4.17.0, pydantic 2.14.4, pydantic-settings 2.17.0; dev: pytest 9.2.0, ruff 0.17.8, mypy 2.5.0; uv 0.14.0. The exact set is in `pyproject.toml` and `uv.lock`.
