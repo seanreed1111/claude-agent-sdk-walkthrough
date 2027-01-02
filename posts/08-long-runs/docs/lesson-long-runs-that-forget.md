@@ -6,6 +6,7 @@ You get an agent that works, watch it break its own rules in a long run, and fix
 
 ## Contents
 
+- [What you'll learn](#what-youll-learn)
 - [Why this matters](#why-this-matters)
 - [Before you start](#before-you-start)
 - [Step 0: watch it go wrong](#step-0-watch-it-go-wrong)
@@ -19,6 +20,27 @@ You get an agent that works, watch it break its own rules in a long run, and fix
 - [Dos and don'ts](#dos-and-donts)
 - [What this lesson can't show](#what-this-lesson-cant-show)
 - [Try next](#try-next)
+
+## What you'll learn
+
+An agent can break your most important rule and still report success. Your rule is in the first message, every folder that the agent reads fills up the conversation, and when it's full, a summary replaces the older part. If the summary misses your rule, the rule is gone. The agent deletes folders under legal hold, and nothing fails.
+
+You fix that in six steps, and write each fix yourself:
+
+1. Notice the summary.
+2. Put the house rules in the system prompt.
+3. Put back what people say, after each summary.
+4. Put back the finished work, from the record.
+5. Ask the summary for the rest.
+6. Refuse in code what must never happen.
+
+By the end, you can:
+
+- **Test a full conversation** in a second, offline.
+- **Decide where each rule has to live**, so that no summary can lose it.
+- **Stop what must never happen**, even if the model ignores the rule.
+
+You can use this on any agent that runs for long. There's no API key and no cost, because the model in this lesson is played by a script.
 
 ## Why this matters
 
