@@ -19,3 +19,4 @@ class Report:
     answer: str
     outcome: str  # the ResultMessage's subtype
     compactions: tuple[Compaction, ...] = ()
+    kept_in_doubt: tuple[str, ...] = ()  # going further: not deleted, because words were missing

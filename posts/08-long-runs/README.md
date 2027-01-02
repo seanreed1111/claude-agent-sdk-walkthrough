@@ -8,7 +8,7 @@ An AI agent works within a limited memory. When a job runs long, the conversatio
 
 Short demos never show this, and a good summary hides it most of the time. This folder makes it happen every time, on your own machine and for free, so that you can see the damage, repair it, and prove that the repair holds. What you learn is where each kind of knowledge has to live so that an agent can't lose it.
 
-The blog post for this lesson isn't written yet. The [repository's README](../../README.md) lists the others.
+This folder is the code behind the eighth post in the series, [Long runs that forget: keep a Claude agent's rules where no summary can lose them](https://seanreed1111.github.io/blog/claude-agent-sdk-long-runs-that-forget/). The [repository's README](../../README.md) lists the others.
 
 ## Tech stack at a glance
 
@@ -47,6 +47,8 @@ flowchart LR
 | 5 | Findings that nobody planned for | The summary, with your instructions |
 | 6 | A rule that the model reads and breaks | Code that refuses the call |
 
+Two more things are built and shown, without steps for you to do: how the job survives a restart of your program, and what to do when there is more to put back than a hook can add.
+
 **[Start the lesson](docs/lesson-long-runs-that-forget.md).** [docs/architecture.md](docs/architecture.md) explains the finished agent and the lab, with code references.
 
 ## Setup and usage
@@ -63,6 +65,8 @@ uv run lesson run        # what it says, and what it really did
 uv run lesson check 1    # is step 1 done?
 uv run lesson answer 1   # what step 1 changes in the finished code
 uv run lesson steps      # all finished steps, side by side
+uv run lesson further restart   # your program dies in the middle of the job
+uv run lesson further limit     # more to put back than a hook can add
 ```
 
 The finished agent, `src/long_runs/answers/step_6.py`, also works with the real API. That costs money. Its settings use the `LONG_RUNS_` prefix:

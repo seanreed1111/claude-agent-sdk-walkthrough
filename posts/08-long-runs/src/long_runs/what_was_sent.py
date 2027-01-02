@@ -11,6 +11,8 @@ from long_runs.scripted_api import Request
 # Claude Code's own words in its request for a summary (CLI 2.1.358).
 _ASKS_FOR_SUMMARY = "create a detailed summary of the conversation"
 _EXTRA_INSTRUCTIONS = "Additional Instructions:"
+# What a resumed conversation says about a call that was cut off, in place of its result.
+INTERRUPTED = "Tool call interrupted"
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,17 @@ def tool_calls(request: Request) -> list[ToolCall]:
         for block in _blocks(request)
         if block["type"] == "tool_use" and block["id"] in results
     ]
+
+
+def calls_since(request: Request, sentence: str) -> set[str] | None:
+    """The tools that were called after a text said this, or None if no text did."""
+    called: set[str] | None = None
+    for block in _blocks(request):
+        if block["type"] == "text" and sentence in block["text"]:
+            called = set()
+        elif block["type"] == "tool_use" and called is not None:
+            called.add(block["name"])
+    return called
 
 
 def asks_for_summary(request: Request) -> bool:
