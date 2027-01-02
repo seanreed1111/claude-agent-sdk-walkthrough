@@ -1,4 +1,4 @@
-"""Command line: ``lesson start``, ``run``, ``tools``, ``check``, ``answer`` and ``steps``."""
+"""The ``lesson`` command: start, run, tools, check, answer, steps and further."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from pathlib import Path
 import anyio
 
 from tools_that_work.agent import MakeServer
+from tools_that_work.further.show import show_many_tools, show_slow_tools
 from tools_that_work.jobs import EASY, MAIN, MEMBER, OTHER
 from tools_that_work.lab import Played, play
 from tools_that_work.load import LAST_STEP, answer, load_tools
@@ -155,6 +156,8 @@ def _parser() -> argparse.ArgumentParser:
     solution = commands.add_parser("answer", help="what this step changes in the finished code")
     solution.add_argument("step", type=int, choices=range(1, LAST_STEP + 1))
     commands.add_parser("steps", help="the main job with every answer, side by side")
+    more = commands.add_parser("further", help="what the six steps leave open, for the post")
+    more.add_argument("topic", choices=("many-tools", "slow-tools"))
     return parser
 
 
@@ -191,6 +194,9 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
         return check(args.step, _yours(root), root)
     elif args.command == "answer":
         print(difference(args.step))
+    elif args.command == "further":
+        print(f"{NOTICE}\n")
+        anyio.run(show_many_tools if args.topic == "many-tools" else show_slow_tools)
     else:
         anyio.run(show_steps)
     return 0
