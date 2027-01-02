@@ -288,3 +288,59 @@ async def test_with_tool_search_the_model_sees_only_the_names() -> None:
     ran = await run([echo("a", {"day": str})], tools=["ToolSearch"])
     definition = our_tools(ran.requests[0]).get("a")
     assert definition is None or definition["defer_loading"]
+
+
+async def test_a_server_can_be_exempt_from_the_search() -> None:
+    server = {**create_sdk_mcp_server("rooms", tools=[echo("a", {"day": str})]), "alwaysLoad": True}
+    ran = await run([], tools=["ToolSearch"], mcp_servers={"rooms": server})
+    assert not our_tools(ran.requests[0])["a"].get("defer_loading")
+
+
+async def test_a_search_brings_the_tool_in_full_or_says_that_nothing_fits() -> None:
+    look = [[call("ToolSearch", query=words)] for words in ("say", "projector")]
+    ran = await run([echo("a", {"day": str})], *look, tools=["ToolSearch"])
+    assert "a" in our_tools(ran.requests[1])
+    assert "No matching deferred tools found" in str(ran.requests[2]["messages"][-1])
+
+
+async def test_a_tool_that_was_never_looked_up_can_be_called_with_the_right_inputs() -> None:
+    heard: list[dict[str, Any]] = []
+    tools = [echo("a", {"day": str}, heard)]
+    ran = await run(tools, [asks("a", day="x")], [asks("a")], tools=["ToolSearch"])
+    right, wrong = ran.calls
+    assert not right.failed and heard == [{"day": "x"}]
+    assert wrong.failed and "input schema was not in your prompt" in wrong.result
+
+
+async def test_a_function_that_blocks_holds_up_the_others() -> None:
+    """Even if it promises to read only. All your tools share one event loop."""
+    busy, most = 0, 0
+
+    @tool("a", "Wait.", {"n": int}, annotations=ToolAnnotations(readOnlyHint=True))
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        nonlocal busy, most
+        busy += 1
+        most = max(most, busy)
+        time.sleep(0.2)  # noqa: ASYNC251 - like a client that was written before async
+        busy -= 1
+        return text("fine")
+
+    await run([a], [asks("a", n=n) for n in range(3)])
+    assert most == 1
+
+
+async def test_the_number_of_calls_side_by_side_can_be_limited() -> None:
+    busy, most = 0, 0
+
+    @tool("a", "Wait.", {"n": int}, annotations=ToolAnnotations(readOnlyHint=True))
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        nonlocal busy, most
+        busy += 1
+        most = max(most, busy)
+        await anyio.sleep(0.3)
+        busy -= 1
+        return text("fine")
+
+    env = {"CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY": "2"}
+    await run([a], [asks("a", n=n) for n in range(5)], env=env)
+    assert most == 2

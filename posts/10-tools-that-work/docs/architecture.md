@@ -14,8 +14,9 @@ How the finished tools guide the model and check it, how the lab plays them for 
 8. [The jobs and the judge](#8-the-jobs-and-the-judge)
 9. [The checks](#9-the-checks)
 10. [The `lesson` command](#10-the-lesson-command)
-11. [What this can't show](#11-what-this-cant-show)
-12. [Pinned versions](#12-pinned-versions)
+11. [Beyond the lesson: steps 7 and 8](#11-beyond-the-lesson-steps-7-and-8)
+12. [What this can't show](#12-what-this-cant-show)
+13. [Pinned versions](#13-pinned-versions)
 
 ## 1. The big picture
 
@@ -44,6 +45,7 @@ flowchart TB
 | What no step changes | `agent.py`, `rooms.py`, `config.py` |
 | The lab | `lab.py`, `scripted_api.py`, `played_model.py`, `what_was_sent.py`, `jobs.py` |
 | The command line | `cli.py`, `load.py` |
+| The two steps that the blog post adds | `further/` |
 
 ## 2. The tools
 
@@ -127,7 +129,7 @@ Results over 50,000 characters are written to a file, and the model gets the pat
 
 `play` (`src/tools_that_work/lab.py::118`) runs one job and returns `Played` (`src/tools_that_work/lab.py::94`): the report, the calendar and every request. With `system`, a second run goes on with the same calendar. What the model was told and what it called is read out of the requests (`what_was_sent.py`). An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
 
-`load_tools` (`src/tools_that_work/load.py::20`) loads your file and the answers in the same way. It puts the module into `sys.modules`, because Pydantic looks there for the types of a model.
+`load_tools` (`src/tools_that_work/load.py::26`) loads your file and the answers in the same way. It puts the module into `sys.modules`, because Pydantic looks there for the types of a model.
 
 ## 7. The played model
 
@@ -166,17 +168,46 @@ All of them are in `jobs.py`.
 
 ## 10. The `lesson` command
 
-`main` (`src/tools_that_work/cli.py::168`) has six commands. `start` copies `step_0.py` and never overwrites. `run` plays one job with your file or an answer, and can change the model's character or play twice. `tools` prints the definitions out of the first request, with the docstring of your inputs if there is one (`src/tools_that_work/cli.py::81`). `check` starts pytest as a subprocess (`src/tools_that_work/cli.py::108`). `answer` is a diff of two answers (`src/tools_that_work/cli.py::125`). `steps` plays `MAIN` with every answer (`src/tools_that_work/cli.py::96`).
+`main` (`src/tools_that_work/cli.py::171`) has seven commands. `start` copies `step_0.py` and never overwrites. `run` plays one job with your file or an answer, and can change the model's character or play twice. `tools` prints the definitions out of the first request, with the docstring of your inputs if there is one (`src/tools_that_work/cli.py::82`). `check` starts pytest as a subprocess (`src/tools_that_work/cli.py::109`). `answer` is a diff of two answers (`src/tools_that_work/cli.py::126`). `steps` plays `MAIN` with every answer (`src/tools_that_work/cli.py::97`). `further` plays the two steps of the blog post (`src/tools_that_work/further/show.py::43`, `src/tools_that_work/further/show.py::89`).
 
 It works from this folder only, because your copy and the checks aren't part of the package.
 
-## 11. What this can't show
+## 11. Beyond the lesson: steps 7 and 8
+
+`further/` belongs to the blog post and not to the lesson.
+
+**Step 7** (`with_many_tools`, `src/tools_that_work/further/step_7.py::11`) is for an agent with fifty tools. `building_server` (`src/tools_that_work/further/building.py::94`) makes 48 more, in two versions: with the vendor's module numbers, or with names in people's words. The options keep the two tools for rooms in every request (`alwaysLoad`) and put the others behind the built-in tool `ToolSearch`.
+
+```mermaid
+flowchart LR
+    R["rooms: alwaysLoad"] -- "in full" --> M[model]
+    B["building: 48 tools"] -- "names only" --> M
+    M -- "ToolSearch(words)" --> S{"a word in the name<br/>or the description?"}
+    S -- "yes" --> F["up to 5 tools, in full"]
+    S -- "no" --> N["No matching deferred tools found"]
+    F --> M
+    N --> M
+```
+
+The search belongs to Claude Code. It compares words, and nothing in it is scripted here. So `find_tools` (`src/tools_that_work/further/lab.py::196`) can tell without a real model whether your tools are found.
+
+**Step 8** (`src/tools_that_work/further/step_8.py::109`) is step 6 for a booking system that is slow:
+
+- `find_free_rooms` is marked with `ONLY_READS`, so Claude Code sends several calls at once. `in_a_thread` inside `rooms_server` keeps the blocking client from holding up the event loop, which would undo that.
+- Each question to the system has a limit, `PATIENCE`. When a booking takes too long, the model reads the same sentence as in step 5.
+- `with_a_last_limit` (`src/tools_that_work/further/step_8.py::102`) sets Claude Code's own limit, for a tool that has none.
+
+A thread can't be stopped. After the limit, the question goes on in the background, and its answer is thrown away. So give the client a limit of its own, too.
+
+`SlowRooms` (`src/tools_that_work/further/slow_rooms.py::14`) plays the system. `VisitModel` (`src/tools_that_work/further/lab.py::76`) plays the model for step 7. It knows that a garage is for parking, as a real model does, and it searches only once, which a real model may not.
+
+## 12. What this can't show
 
 - **How often a real model makes these mistakes.** No run with a real model has been made.
 - **Which wording a real model understands best.** The played one looks for certain words.
 - **Other versions.** After an upgrade, run `tests/test_sdk_facts.py`.
 - **Windows without WSL.** The sealed CLI is a shell script.
 
-## 12. Pinned versions
+## 13. Pinned versions
 
 claude-agent-sdk 0.2.205 (bundled Claude Code CLI 2.1.358), anyio 4.17.0, pydantic 2.14.4, pydantic-settings 2.17.0; dev: pytest 9.2.0, ruff 0.17.8, mypy 2.5.0; uv 0.14.0. The exact set is in `pyproject.toml` and `uv.lock`.
