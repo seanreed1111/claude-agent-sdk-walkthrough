@@ -50,5 +50,6 @@ def test_the_lab_judges_by_the_same_limits_as_the_skill(step: int) -> None:
     skills = answer(step) / "skills"
     limits = json.loads((skills / REFUND_RULES / "limits.json").read_text(encoding="utf-8"))
     assert limits == {"refund_limit_usd": LIMIT_USD, "refund_days": LIMIT_DAYS}
-    assert f"{LIMIT_DAYS} days" in (skills / REFUND_RULES / "SKILL.md").read_text(encoding="utf-8")
+    text = (skills / REFUND_RULES / "SKILL.md").read_text(encoding="utf-8")
+    assert str(LIMIT_DAYS) not in text and str(LIMIT_USD) not in text  # only the file has them
     assert (skills / DAMAGED_PARCELS / "SKILL.md").exists()

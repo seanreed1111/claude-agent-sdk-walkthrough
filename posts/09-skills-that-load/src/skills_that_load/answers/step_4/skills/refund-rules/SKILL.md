@@ -5,7 +5,9 @@ description: When a customer wants a refund, their money back, or to return some
 
 # Refunds
 
-- Up to 30 days after delivery: pay the full price back.
-- Later than that: no money. Send a voucher for the full price.
-- `limits.json` in this folder says how much you may refund yourself. Read it before the first
-  refund. Hand over everything above it.
+`limits.json` in this folder has two numbers: how many days after delivery we pay, and how much you
+may pay yourself. Read it before the first refund.
+
+- In time: pay the full price back.
+- Too late: no money. Send a voucher for the full price.
+- More than you may pay: hand the ticket over, and don't pay anything.

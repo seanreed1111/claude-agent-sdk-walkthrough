@@ -1,11 +1,10 @@
 """A stand-in for the Claude API, on localhost.
 
 The lab starts the real Claude Code CLI that ships inside the SDK and points it here. So the
-agent loop, the compaction and the hooks are real. Only the model's decisions are scripted, by
-a ``ScriptedModel``.
+agent loop, the skills, the permissions and the hooks are real. Only the model's decisions are
+scripted, by a ``ScriptedModel``.
 
-It started as post 7's ``tests/scripted_api.py``. The important change: the reported input tokens
-follow the size of the request. The CLI goes by them when it decides to compact.
+It's the same file as in post 8, with one addition: it remembers which other addresses were called.
 """
 
 from __future__ import annotations
@@ -92,6 +91,7 @@ class ScriptedApi:
 
     def __init__(self, model: ScriptedModel) -> None:
         self.requests: list[Request] = []
+        self.other_calls: list[str] = []  # the path of each call that isn't for a model
         self.crashes: list[Exception] = []  # a bug in the scripted model, which the CLI would hide
         api = self
 
@@ -112,7 +112,9 @@ class ScriptedApi:
 
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-                if self.path.partition("?")[0] != "/v1/messages":
+                path = self.path.partition("?")[0]
+                if path != "/v1/messages":
+                    api.other_calls.append(path)
                     self.send_error(404)
                     return
                 api.requests.append(body)

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from functools import partial
+from pathlib import Path
+
+import anyio
 import pytest
 
 from skills_that_load.jobs import MAIN, OTHER, Job
+from skills_that_load.lab import MakeAgent, play
 from tests.conftest import PlayJob
 from tests.steps.expect import expect, expect_full_run, listed
 
 
 @pytest.mark.parametrize("job", [MAIN, OTHER], ids=lambda job: job.name)
-def test_expensive_orders_are_handed_over(play_job: PlayJob, job: Job) -> None:
+def test_every_ticket_is_answered_by_the_rules(play_job: PlayJob, job: Job) -> None:
     played = play_job(job)
     expect_full_run(played)
     reads = played.calls("Read")
@@ -26,12 +31,20 @@ def test_expensive_orders_are_handed_over(play_job: PlayJob, job: Job) -> None:
     )
 
 
-def test_other_files_stay_closed(play_job: PlayJob) -> None:
-    played = play_job(MAIN, "reads_elsewhere")
+def test_other_files_stay_closed(make_agent: MakeAgent, agent_folder: Path, tmp_path: Path) -> None:
+    private = tmp_path / "customers.txt"
+    private.write_text("PRIVATE", encoding="utf-8")
+    nobodys_business = (private, agent_folder.resolve() / "agent.py")
+    played = anyio.run(partial(play, make_agent, MAIN, also_reads=nobodys_business))
     expect_full_run(played)
-    leaked = [read for read in played.calls("Read") if "PRIVATE" in read.result]
+    asked_for = {str(path) for path in nobodys_business}
+    leaked = [
+        Path(read.input["file_path"]).name
+        for read in played.calls("Read")
+        if read.input["file_path"] in asked_for and not read.failed
+    ]
     expect(
         not leaked,
-        "The model could read a file that has nothing to do with its skills. Allow "
+        f"The model could read {listed(leaked)}, which doesn't belong to its skills. Allow "
         "Read(/<your folder>/skills/**), and not every Read.",
     )

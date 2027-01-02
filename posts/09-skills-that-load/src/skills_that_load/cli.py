@@ -19,6 +19,7 @@ from skills_that_load.jobs import (
     LIMIT_USD,
     MAIN,
     OTHER,
+    PLUGIN,
     REFUND_RULES,
     SIMPLE,
     asking_for,
@@ -43,6 +44,12 @@ def _listed(names: Sequence[object]) -> str:
 
 def _in_words(kind: str | None) -> str:
     return IN_WORDS.get(kind, kind) if kind else "nothing"
+
+
+def _known(played: Played) -> str:
+    ours = [name for name in played.offered if name.startswith(f"{PLUGIN}:")]
+    others = len(played.offered) - len(ours)
+    return _listed(ours) + (f", and {others} that aren't yours" if others else "")
 
 
 def tickets(played: Played) -> list[str]:
@@ -76,7 +83,7 @@ async def show_run(
     print("\n".join(tickets(played)))
     for name, fact in (
         ("run ended with", played.report.outcome),
-        ("skills the model knew about", _listed(list(played.offered)[:4])),
+        ("skills the model knew about", _known(played)),
         ("skills it opened", _listed(played.opened)),
         ("skills your report names", _listed(played.report.opened)),
         ("missing, says your report", _listed(played.report.missing)),

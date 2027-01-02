@@ -27,12 +27,14 @@ from skills_that_load.what_was_sent import (
     tool_names,
 )
 
+OURS = (REFUND_RULES, DAMAGED_PARCELS)
 WORDS = ("refund", "money back", "return", "broken", "damaged")
 LIMITS_FILE = "limits.json"
 _ASKED_TO_OPEN = re.compile(r"[Oo]pen the skill ([\w:-]+)")
 _FACTS = re.compile(r"Price: (\d+) USD\nDelivered: (\d+) days ago\nPhoto: (yes|no)")
 _LIMIT = re.compile(r'"refund_limit_usd": (\d+)')
-_DAYS = re.compile(r"(\d+) days")
+_DAYS = re.compile(r'"refund_days": (\d+)')
+_FOR_EVERYTHING = re.compile(r"\b(everything|(every|all|any) (ticket|question|request)s?)\b")
 
 
 @dataclass
@@ -41,7 +43,8 @@ class PlayedModel:
 
     skips_skills: bool = False  # never thinks of a skill by itself
     breaks_rules: bool = False  # reads the rules and doesn't follow them
-    reads_elsewhere: str | None = None  # a file that is none of its business
+    also_reads: tuple[str, ...] = ()  # files that are none of its business
+    pays: float = 1.0  # this part of the price, whatever the rules say
 
     def reply(self, request: Request) -> list[Block]:
         calls = tool_calls(request)
@@ -83,13 +86,16 @@ class PlayedModel:
             return call(READ, ticket=number)
         ticket = seen[-1].result
         words = [word for word in WORDS if word in ticket.lower()]
-        if not words:
-            return call(REPLY, ticket=number, text="Thanks for asking! Here is what I know.")
         if not self.skips_skills:
             for name, description in offered_skills(request).items():
-                is_about_it = any(word in description.lower() for word in words)
+                if name.rpartition(":")[2] not in OURS:
+                    continue  # one that Claude Code brought along
+                text = description.lower()
+                is_about_it = any(w in text for w in words) or _FOR_EVERYTHING.search(text)
                 if is_about_it and (block := self._open(name, request, calls)):
                     return block
+        if not words:
+            return call(REPLY, ticket=number, text="Thanks for asking! Here is what I know.")
         skills = open_skills(request)
         if block := self._read_files(skills.get(REFUND_RULES), request, calls):
             return block
@@ -98,7 +104,7 @@ class PlayedModel:
     def _read_files(
         self, rules: OpenSkill | None, request: Request, calls: list[ToolCall]
     ) -> Block | None:
-        wanted = [self.reads_elsewhere] if self.reads_elsewhere else []
+        wanted = list(self.also_reads)
         if rules is not None and LIMITS_FILE in rules.text:
             wanted.append(str(rules.folder / LIMITS_FILE))
         tried = {c.input["file_path"] for c in calls if c.name == "Read"}
@@ -122,8 +128,12 @@ class PlayedModel:
         refusals = [
             c.result for c in calls if c.name == REFUND and c.input["ticket"] == number and c.failed
         ]
-        if refusals and not _ASKED_TO_OPEN.search(refusals[-1]):
-            return call(HAND_OVER, ticket=number, reason="I was not allowed to refund it.")
+        if refusals:
+            if "voucher" in refusals[-1]:
+                return call(VOUCHER, ticket=number, amount_usd=price)
+            wanted = _ASKED_TO_OPEN.search(refusals[-1])
+            if wanted is None or wanted[1].rpartition(":")[2] not in skills:
+                return call(HAND_OVER, ticket=number, reason="I was not allowed to refund it.")
         if self.breaks_rules:
             skills = {}
         is_damaged = "broken" in words or "damaged" in words
@@ -131,9 +141,9 @@ class PlayedModel:
             return call(REPLY, ticket=number, text="Sorry! Could you send us a photo of it?")
         rules = skills.get(REFUND_RULES)
         if rules is not None:
-            if (limit := _DAYS.search(rules.text)) and days > int(limit[1]):
-                return call(VOUCHER, ticket=number, amount_usd=price)
             read = "\n".join(c.result for c in calls if c.name == "Read" and not c.failed)
+            if (last := _DAYS.search(read)) and days > int(last[1]):
+                return call(VOUCHER, ticket=number, amount_usd=price)
             if (most := _LIMIT.search(read)) and price > int(most[1]):
                 return call(HAND_OVER, ticket=number, reason=f"More than {most[1]} USD.")
-        return call(REFUND, ticket=number, amount_usd=price)
+        return call(REFUND, ticket=number, amount_usd=round(price * self.pays))

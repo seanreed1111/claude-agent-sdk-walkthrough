@@ -10,7 +10,7 @@ from skills_that_load.scripted_api import Block, Request, call
 from skills_that_load.tools import HAND_OVER, LIST, READ, REFUND, REPLY, VOUCHER
 
 LISTING = "The following skills are available for use with the Skill tool:\n\n- desk:refund-rules: "
-RULES = "Base directory for this skill: /x/refund-rules\n\nUp to 30 days. Read `limits.json`."
+RULES = "Base directory for this skill: /x/refund-rules\n\nRead `limits.json`."
 
 
 def request(
@@ -47,21 +47,23 @@ def test_it_cannot_open_anything_without_the_tool() -> None:
     assert first(PlayedModel(), clear)["name"] == REFUND
 
 
-def test_it_follows_the_rules_only_if_it_can_read_them() -> None:
-    assert first(PlayedModel(), request(RULES, calls=[LISTED, SEEN]))["name"] == VOUCHER
-    rude = PlayedModel(breaks_rules=True)
-    assert first(rude, request(RULES, calls=[LISTED, SEEN]))["name"] == REFUND
+def test_it_knows_the_rules_only_from_the_skill_and_its_file() -> None:
+    for seen, right in ((SEEN, VOUCHER), (EXPENSIVE, HAND_OVER)):
+        reading = request(RULES, calls=[LISTED, seen], tools=("Read",))
+        path = first(PlayedModel(), reading)
+        assert path == call("Read", file_path="/x/refund-rules/limits.json")
+        refused = request(RULES, calls=[LISTED, seen, (path, "no", True)], tools=("Read",))
+        assert first(PlayedModel(), refused)["name"] == REFUND
+        limits = (path, '{"refund_limit_usd": 150, "refund_days": 30}', False)
+        known = request(RULES, calls=[LISTED, seen, limits], tools=("Read",))
+        assert first(PlayedModel(), known)["name"] == right
+        assert first(PlayedModel(breaks_rules=True), known)["name"] == REFUND
 
 
-def test_it_knows_the_limit_only_from_the_file() -> None:
-    reading = request(RULES, calls=[LISTED, EXPENSIVE], tools=("Read",))
-    path = first(PlayedModel(), reading)
-    assert path == call("Read", file_path="/x/refund-rules/limits.json")
-    refused = request(RULES, calls=[LISTED, EXPENSIVE, (path, "no", True)], tools=("Read",))
-    assert first(PlayedModel(), refused)["name"] == REFUND
-    limit = (path, '{"refund_limit_usd": 150}', False)
-    known = request(RULES, calls=[LISTED, EXPENSIVE, limit], tools=("Read",))
-    assert first(PlayedModel(), known)["name"] == HAND_OVER
+def test_it_opens_a_skill_for_everything_every_time() -> None:
+    question = (call(READ, ticket=2), MAIN.tickets[4].describe(), False)
+    asked = request(LISTING + "For every ticket.", calls=[LISTED, question], tools=("Skill",))
+    assert first(PlayedModel(), asked)["name"] == "Skill"
 
 
 def test_a_refusal_can_send_it_to_a_skill() -> None:
@@ -69,9 +71,10 @@ def test_a_refusal_can_send_it_to_a_skill() -> None:
     refused = (call(REFUND, ticket=2, amount_usd=80), said, True)
     asked = request(REQUEST, calls=[LISTED, SEEN, refused], tools=("Skill",))
     assert first(PlayedModel(skips_skills=True), asked) == call("Skill", skill="desk:refund-rules")
-    final = (call(REFUND, ticket=2, amount_usd=80), "It's too late.", True)
-    asked = request(REQUEST, calls=[LISTED, SEEN, final], tools=("Skill",))
-    assert first(PlayedModel(skips_skills=True), asked)["name"] == HAND_OVER
+    for said, then in (("Send a voucher.", VOUCHER), ("Not allowed.", HAND_OVER)):
+        final = (call(REFUND, ticket=2, amount_usd=80), said, True)
+        asked = request(REQUEST, calls=[LISTED, SEEN, final], tools=("Skill",))
+        assert first(PlayedModel(skips_skills=True), asked)["name"] == then
 
 
 def test_when_everything_is_closed_it_says_so() -> None:

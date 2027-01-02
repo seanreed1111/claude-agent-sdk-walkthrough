@@ -38,7 +38,7 @@ You fix that in six steps, and write each fix yourself:
 By the end, you can:
 
 - **Prove that a skill was used**, instead of hoping so.
-- **Find out why a skill is missing** in a second, without calling a model.
+- **Find out why a skill is missing** in a second, without paying for a model.
 - **Decide what belongs in a skill and what belongs in code.**
 
 You can use this on any agent with skills. There's no API key and no cost, because the model in this lesson is played by a script.
@@ -65,7 +65,7 @@ That is the strength, and the trap. In a prompt, your rules are always there. In
 
 So the work isn't writing the skill. It's making each link of the chain visible. That's what the six steps are about.
 
-> If you do only one step, do step 5. It takes a few lines, costs nothing at run time, and turns the silent failures of step 1 into one clear message.
+> If you do only one step, do step 5. It takes a few lines, calls no model, and turns the silent failures of step 1 into one clear message.
 
 ## Before you start
 
@@ -176,8 +176,8 @@ Nothing in the run says so: no error, no warning, and the result is `success`. T
 
 Here is what is wrong in the broken version:
 
-1. **The folder is never searched.** The agent has `setting_sources=[]`, like all agents in this series, so that nobody's settings or hooks come along. That also switches off the search for skills. `skills="all"` then means all of nothing.
-2. **The tool is missing.** The model opens a skill with the tool `Skill`. This agent has `tools=[]`. Without the tool, Claude Code leaves out the whole list.
+1. **The folder is never searched.** The agent starts from [`base_options`](../src/skills_that_load/base_options.py), which sets `setting_sources=[]`, like all agents in this series, so that nobody's settings or hooks come along. That also switches off the search for your skills. `skills="all"` then means all, and none of yours.
+2. **The tool is missing.** The model opens a skill with the tool `Skill`. `base_options` has `tools=[]`, and without the tool, Claude Code leaves out the whole list. (`tools=` is only about the tools that Claude Code brings along. The six tools of the desk come from an MCP server, and stay whatever you write here.)
 3. **`"all"` is too much.** Once the first two work, `"all"` also lists the skills that Claude Code brings along for programming. Here those are 13 more, and about 2,000 more tokens in every request, for an agent that answers customers.
 
 There are two ways to have the folder searched:
@@ -197,6 +197,8 @@ A plugin is a folder with a small file that gives it a name:
 workbench/.claude-plugin/plugin.json      {"name": "desk"}
 workbench/skills/refund-rules/SKILL.md    becomes desk:refund-rules
 ```
+
+The name after the colon is the name of the folder. The `name` in the `SKILL.md` has to be the same. If it isn't, the model still uses the folder's name, and the check that you write in step 5 sees the other one.
 
 **Your task.** Make `workbench/` a plugin called `desk`. In `options()`, load it (`Path(__file__).resolve().parent` is its folder), give the agent the tool `Skill`, and list your two skills by name.
 
@@ -229,10 +231,21 @@ uv run lesson run --job asking     # the person writes "Open the skill refund-ru
 
 You could ask the model. It would tell you what sounds right. Opening a skill is a tool call, though, and your program can see every tool call. A `PostToolUse` hook with the matcher `Skill` runs right after one has worked, with the name in `tool_input["skill"]`.
 
-Two details matter:
+A hook is an async function with three arguments, and you register it in `options()`:
 
-1. **After, not before.** `PreToolUse` also runs for a skill that doesn't exist. `PostToolUse` doesn't.
+```python
+async def _note_opened(self, call: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
+    ...         # call["tool_input"] is what the model wrote
+    return {}   # nothing to add, nothing to change
+
+hooks={"PostToolUse": [HookMatcher(matcher="Skill", hooks=[self._note_opened])]}
+```
+
+Three details matter:
+
+1. **After, not before.** `PreToolUse` runs when the model wants to open a skill, and another hook can still refuse. `PostToolUse` runs once it's open.
 2. **The name can be short.** The model may call `refund-rules` or `desk:refund-rules`, and both work. Put the same form in your report each time. The check wants `desk:refund-rules`.
+3. **One run, one list.** If your program uses the same `Agent` for a second job, the list has to start empty. Otherwise the report claims what happened yesterday.
 
 **Your task.** Register the hook, collect the names, and hand them to the `Report` as `opened` (see [`report.py`](../src/skills_that_load/report.py)). Each name once.
 
@@ -282,29 +295,29 @@ uv run lesson check 3
 
 ```mermaid
 flowchart LR
-    T["ticket: 'money back for the kettle'"] --> M{model}
-    D["description:<br/><b>when a customer wants<br/>their money back</b>"] --> M
-    M -- "fits: calls Skill" --> R["refund rules in the conversation"]
-    R --> V["voucher, because 63 days > 30"]
+    T["ticket: 'the vase arrived broken'"] --> M{model}
+    D["description:<br/><b>when something arrived<br/>broken or damaged</b>"] --> M
+    M -- "fits: calls Skill" --> R["the skill's text in the conversation"]
+    R --> V["asks for a photo first"]
 ```
 
-Three of the four wrong tickets are right now. Number 4, the armchair for 250 USD, is still paid.
+The model opens both skills by itself now, and asks for photos of the vase and the mirror. Two tickets are still wrong: the kettle, which came back too late, and the armchair, which is too expensive.
 
 **How far does this carry over to a real model?** The direction does, the exact words don't. The played model needs one of the customer's words. A real one also understands "reimburse". What both have in common is that a description which doesn't name the situation leaves the decision to chance.
 
 - ✅ Write the description from the customer's side, and the text from the shop's side.
 - ✅ Keep file names, versions and owners out of it. They cost room and decide nothing.
-- ❌ Don't write "Use this for everything". Then it's opened for questions about opening hours as well, and you could have put it in the system prompt.
+- ❌ Don't write "Use this for every ticket". Then it's opened for questions about opening hours as well, and you could have put it in the system prompt.
 
 ## Step 4: let it read the skill's files
 
-**Why.** Ticket 4 is paid although the agent opened the right skill. The skill says:
+**Why.** The kettle and the armchair are paid although the agent opened the right skill. The skill says:
 
-> `limits.json` in this folder says how much you may refund yourself. Read it before the first refund.
+> `limits.json` in this folder has two numbers: how many days after delivery we pay, and how much you may pay yourself. Read it before the first refund.
 
-The agent can't. It has no tool that reads files, so it goes on without the limit. Once more, nothing fails.
+The agent can't. It has no tool that reads files, so it goes on without the numbers. Once more, nothing fails. (A careful model would stop and ask. This one plays the other kind.)
 
-Skills are often built like this, for a good reason. The `SKILL.md` stays short, and a long table is only read when it's needed.
+Skills are often built like this, for a good reason. The `SKILL.md` stays short, a long table is only read when it's needed, and a program can read the same numbers. You'll use that in step 6.
 
 **What.** In this step the model may read the files that belong to its skills. Not your disk.
 
@@ -321,19 +334,20 @@ The two slashes at the start aren't a typo. In a rule like this, `//` is the roo
 uv run lesson check 4
 ```
 
-The check also has the model read a file that is none of its business, and expects a refusal.
+The check also has the model try two files that are none of its business, a list of customers and your `agent.py`, and expects two refusals.
 
 ```mermaid
 flowchart LR
     M[model] -- "Read(…/skills/refund-rules/limits.json)" --> A{"inside skills/?"}
-    A -- "yes" --> F["150 USD, 30 days"]
+    A -- "yes" --> F["30 days, 150 USD"]
     A -- "no" --> X["refused"]
+    F --> K["kettle, 63 days:<br/>voucher"]
     F --> H["armchair, 250 USD:<br/>hand over"]
 ```
 
 All seven tickets are right.
 
-**One door stays open.** Claude Code lets `Read` see everything in the folder where the agent works, without any rule. The lab uses an empty folder. Do the same for your agent: set `cwd` to a folder that holds nothing you wouldn't show the model.
+**One door stays open.** Claude Code lets `Read` see everything in the folder where the agent works, without any rule. The lab sets `cwd` to an empty folder, and the agent's own options don't. So when you use this agent elsewhere, set `cwd` to a folder that holds nothing you wouldn't show the model. Started in a project folder, it could read the `.env` there.
 
 - ✅ Allow the folder, not the tool.
 - ❌ Don't put plain `"Read"` in `allowed_tools`. Then the model can read every file that your program can, `.env` included.
@@ -361,7 +375,7 @@ skills = usage.get("skills") or {}  # None when there are no skills at all
 names = {skill["name"] for skill in skills.get("skillFrontmatter", [])}
 ```
 
-It works right after the client has connected, and no model is called for it. So it costs nothing, and you can do it at every start.
+It works right after the client has connected. No model is called for it, so you don't pay for it. Claude Code does ask the API to count tokens, a few small requests that are free. So it needs the network, and it adds a moment to every start.
 
 **Your task.** In `run()`, before the first `query()`, compare your list of skills with what the model is offered. If one is missing, don't send anything. Return a `Report` with the outcome `"skills missing"` and the names in `missing`.
 
@@ -369,7 +383,7 @@ It works right after the client has connected, and no model is called for it. So
 uv run lesson check 5
 ```
 
-The check breaks one of your skills in a copy, in two ways, and expects your program to say which one is gone, without a single request to the model.
+The check breaks your skills in four ways: it renames a `SKILL.md`, adds the empty line, takes the tool `Skill` out of your options, and misspells the names. Each time it expects your program to say what is gone, without a single request to the model.
 
 ```mermaid
 flowchart LR
@@ -408,14 +422,15 @@ This is a `PreToolUse` hook for one tool, `REFUND` from [`tools.py`](../src/skil
 }
 ```
 
-An empty dictionary lets the call through. Four details decide whether it holds:
+An empty dictionary lets the call through. Five details decide whether it holds:
 
 1. **Say what to do instead.** "Open the skill desk:refund-rules first, then decide again." sends the model back to the rules. You already know which skills were opened, from step 2. The played model goes by the words "Open the skill" and the name.
 2. **Look the order up yourself.** The call has a ticket number and an amount, both written by the model. The facts are in `self._desk.ticket(number)`: `price_usd` and `days_since_delivery`.
-3. **Take the numbers from `limits.json`.** The model reads that file and your guard reads it too. So they can't disagree when somebody changes the limit.
-4. **Fail closed.** If your hook raises, the SDK's default is to let the call through. `HookMatcher(..., on_failure="block")` turns that around.
+3. **Don't trust the amount.** A model that means to pay back 40 can write 400. Never pay more than the order cost. And compare the limit with the price of the order, not with the amount, or half of an armchair slips through.
+4. **Take the numbers from `limits.json`, each time.** The model reads that file, and your guard should read it too, inside the hook. Read once at the start, it would go by the old numbers after somebody changed the file.
+5. **Fail closed.** If your hook raises, the SDK's default is to let the call through. `HookMatcher(..., on_failure="block")` turns that around.
 
-**Your task.** Write the guard: no refund before `desk:refund-rules` was opened, none after the last day, none above the limit.
+**Your task.** Write the guard: no refund before `desk:refund-rules` was opened, none after the last day, none for an order above the limit, and never more than the customer paid.
 
 ```bash
 uv run lesson check 6
@@ -425,14 +440,17 @@ uv run lesson check 6
 flowchart LR
     M[model] -- "refund(ticket, amount)" --> O{"rules opened?"}
     O -- "no" --> N["refused:<br/>open the skill first"]
-    O -- "yes" --> L{"in time, and<br/>under the limit?"}
+    O -- "yes" --> L{"in time, under the limit,<br/>not more than was paid?"}
     L -- "no, or the guard failed" --> X["refused:<br/>voucher or hand over"]
     L -- "yes" --> D[("desk")]
     N --> M
     X --> M
 ```
 
-**What the guard can't do.** Play `--breaks-rules` again. The kettle and the armchair are safe. The broken vase is still paid without a photo. Whether "arrived broken" means damage is something that the model reads out of a sentence, and your code doesn't know. If that matters to you, make it a fact: give the ticket a field that the customer fills in, and check that.
+**What the guard can't do.** Play both again. The kettle gets its voucher, and the armchair goes to a person. The vase and the mirror are still paid without a photo, for two reasons:
+
+- **Your code doesn't know that they're damaged.** That is in a sentence, and only the model reads sentences. If it matters to you, make it a fact: give the ticket a field that the customer fills in, and check that.
+- **Opened isn't read.** The guard knows that the rules were opened at some point in this run. A model can open a skill and ask for a refund in one go, before it has seen the text. The limits hold all the same, because they don't depend on the model.
 
 Then why keep the skill, if code decides anyway? Because the guard only knows how to say no. The skill knows what to do for the customer: a voucher, a photo, a person.
 
@@ -452,7 +470,7 @@ step  known  opened  in report  wrong tickets  a skill is gone        paid too m
 0     0      0       0          2, 3, 4, 7     works on, silently     2, 4
 1     2      0       0          2, 3, 4, 7     works on, silently     2, 4
 2     2      0       0          2, 3, 4, 7     works on, silently     2, 4
-3     2      2       2          4              works on, silently     2, 4
+3     2      2       2          2, 4           works on, silently     2, 4
 4     2      2       2          none           works on, silently     2, 4
 5     2      2       2          none           stops before any work  2, 4
 6     2      2       2          none           stops before any work  none

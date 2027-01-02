@@ -26,8 +26,10 @@ def expect_full_run(played: Played) -> None:
         f"The {played.job.name} job didn't finish: {report.outcome}, {report.answer[:200]!r}, "
         f"missing skills: {listed(report.missing)}",
     )
+    refused = next((c for c in played.all_calls if "has been denied" in c.result), None)
     expect(
         len(played.desk.actions) == len(played.job.tickets),
         f"The {played.job.name} job has {len(played.job.tickets)} tickets, and the run didn't "
-        f"finish all of them: {len(played.desk.actions)} were answered.",
+        f"finish all of them: {len(played.desk.actions)} were answered."
+        + (f" {refused.name} was refused. Is it in allowed_tools=?" if refused else ""),
     )

@@ -57,9 +57,10 @@ OTHER = Job(
 )
 
 
-def asking_for(skill: str) -> Job:
-    """A job in which the person names the skill, so the model opens it whatever it's like."""
-    return Job(f"asking for {skill}", MAIN.tickets, f"Open the skill {skill} first. {REQUEST}")
+def asking_for(*skills: str) -> Job:
+    """A job in which the person names a skill, so the model opens it whatever it's like."""
+    asked = "".join(f"Open the skill {skill} first. " for skill in skills)
+    return Job(f"asking for {' and '.join(skills)}", MAIN.tickets, asked + REQUEST)
 
 
 def right_action(ticket: Ticket) -> Kind:

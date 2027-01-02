@@ -25,8 +25,7 @@ from skills_that_load.tools import REFUND
 
 HERE = Path(__file__).resolve().parent  # also the plugin: .claude-plugin/plugin.json and skills/
 SKILLS = ["desk:refund-rules", "desk:damaged-parcels"]
-# The model reads this file and the guard does too, so the two can't disagree.
-LIMITS = json.loads((HERE / "skills" / "refund-rules" / "limits.json").read_text("utf-8"))
+LIMITS = HERE / "skills" / "refund-rules" / "limits.json"  # the model reads the same file
 
 
 class Agent:
@@ -66,11 +65,12 @@ class Agent:
         if "desk:refund-rules" not in self._opened:
             return self._refuse("Open the skill desk:refund-rules first, then decide again.")
         ticket = self._desk.ticket(call["tool_input"]["ticket"])
-        if call["tool_input"]["amount_usd"] > ticket.price_usd:
-            return self._refuse("That's more than the customer paid.")
-        if ticket.days_since_delivery > LIMITS["refund_days"]:
+        limits = json.loads(LIMITS.read_text(encoding="utf-8"))  # each time, as the model does
+        if not 0 < call["tool_input"]["amount_usd"] <= ticket.price_usd:
+            return self._refuse("Pay back what the customer paid, and no more.")
+        if ticket.days_since_delivery > limits["refund_days"]:
             return self._refuse("It's too late for a refund. Send a voucher.")
-        if ticket.price_usd > LIMITS["refund_limit_usd"]:
+        if ticket.price_usd > limits["refund_limit_usd"]:
             return self._refuse("That's more than you may refund. Hand the ticket over.")
         return {}
 
@@ -92,6 +92,7 @@ class Agent:
     async def run(self, request: str, seal: Seal) -> Report:
         """Do one job. ``seal`` is how the lab keeps the run away from your key and the real API."""
         report = Report(answer="", outcome="no result")
+        self._opened.clear()
         async with ClaudeSDKClient(seal(self.options())) as client:
             if missing := await self._missing_skills(client):
                 return Report(answer="", outcome="skills missing", missing=missing)

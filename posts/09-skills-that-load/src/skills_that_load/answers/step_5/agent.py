@@ -60,6 +60,7 @@ class Agent:
     async def run(self, request: str, seal: Seal) -> Report:
         """Do one job. ``seal`` is how the lab keeps the run away from your key and the real API."""
         report = Report(answer="", outcome="no result")
+        self._opened.clear()
         async with ClaudeSDKClient(seal(self.options())) as client:
             if missing := await self._missing_skills(client):
                 return Report(answer="", outcome="skills missing", missing=missing)

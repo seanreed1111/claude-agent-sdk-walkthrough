@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import shlex
 import shutil
 import tempfile
@@ -14,7 +15,13 @@ from types import TracebackType
 from typing import Protocol, Self
 
 import claude_agent_sdk
-from claude_agent_sdk import ClaudeAgentOptions
+from claude_agent_sdk import (
+    ClaudeAgentOptions,
+    HookContext,
+    HookInput,
+    HookJSONOutput,
+    HookMatcher,
+)
 
 from skills_that_load.config import Settings
 from skills_that_load.desk import HelpDesk, InMemoryDesk, Kind, Ticket
@@ -56,8 +63,6 @@ class Lab(AbstractContextManager["Lab"]):
         self.home = root / "home"
         self.cwd.mkdir()
         self.home.mkdir()
-        self.private_file = root / "customers.txt"  # nothing that the agent should ever see
-        self.private_file.write_text("PRIVATE", encoding="utf-8")
         self.api = ScriptedApi(model)
 
     def seal(self, options: ClaudeAgentOptions) -> ClaudeAgentOptions:
@@ -123,16 +128,19 @@ class Played:
     @property
     def offered(self) -> dict[str, str]:
         """The skills that the model was told about, with their descriptions."""
-        return offered_skills(self.requests[-1]) if self.requests else {}
+        return offered_skills(self.requests[0]) if self.requests else {}
 
     @property
     def opened(self) -> list[str]:
         """The skills whose text reached the model."""
         return list(open_skills(self.requests[-1])) if self.requests else []
 
+    @property
+    def all_calls(self) -> list[ToolCall]:
+        return tool_calls(self.requests[-1]) if self.requests else []
+
     def calls(self, tool: str) -> list[ToolCall]:
-        found = tool_calls(self.requests[-1]) if self.requests else []
-        return [call for call in found if call.name == tool]
+        return [call for call in self.all_calls if call.name == tool]
 
     def done(self, ticket: int) -> Kind | None:
         kinds = [action.kind for action in self.desk.actions if action.ticket == ticket]
@@ -154,19 +162,58 @@ async def play(
     *,
     breaks_rules: bool = False,
     skips_skills: bool = False,
-    reads_elsewhere: bool = False,
+    also_reads: Sequence[Path] = (),
+    pays: float = 1.0,
     desk_hides_orders: bool = False,
+    change: Seal = lambda options: options,
 ) -> Played:
-    """Play one job, offline."""
+    """Play one job, offline.
+
+    The first four give the model a character. ``change`` damages the agent's options on the way
+    to Claude Code, as a mistake in ``options()`` would.
+    """
     desk = (DeskWithoutOrders if desk_hides_orders else InMemoryDesk)(job.tickets)
-    with Lab(model := PlayedModel(breaks_rules=breaks_rules, skips_skills=skips_skills)) as lab:
-        if reads_elsewhere:
-            model.reads_elsewhere = str(lab.private_file)
+    model = PlayedModel(
+        breaks_rules=breaks_rules,
+        skips_skills=skips_skills,
+        also_reads=tuple(map(str, also_reads)),
+        pays=pays,
+    )
+    with Lab(model) as lab:
         # The defaults, whatever your shell or .env holds.
-        report = await make_agent(desk, Settings.model_construct()).run(job.request, lab.seal)
+        agent = make_agent(desk, Settings.model_construct())
+        report = await agent.run(job.request, lambda options: lab.seal(change(options)))
         if lab.api.crashes:
             raise lab.api.crashes[0]
         return Played(job, report, desk, tuple(lab.api.requests))
+
+
+def without_the_skill_tool(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+    tools = options.tools if isinstance(options.tools, list) else []
+    return dataclasses.replace(options, tools=[tool for tool in tools if tool != "Skill"])
+
+
+def with_misspelled_names(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+    names = options.skills if isinstance(options.skills, list) else []
+    return dataclasses.replace(options, skills=[name[:-1] for name in names])
+
+
+def with_a_hook_that_refuses_skills(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+    async def refuse(_: HookInput, __: str | None, ___: HookContext) -> HookJSONOutput:
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "no skills today",
+            }
+        }
+
+    hooks = dict(options.hooks or {})
+    hooks["PreToolUse"] = [
+        *hooks.get("PreToolUse", []),
+        HookMatcher(matcher="Skill", hooks=[refuse]),
+    ]
+    return dataclasses.replace(options, hooks=hooks)
 
 
 Spoil = Callable[[Path], object]
@@ -187,3 +234,9 @@ def rename_the_file(path: Path) -> None:
 def start_with_an_empty_line(path: Path) -> None:
     """Now the first line isn't ``---``, so Claude Code can't read the description."""
     path.write_text("\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def set_other_limits(path: Path) -> None:
+    """The shop changes its mind. The rules stay, and the two numbers don't."""
+    limits = {"refund_limit_usd": 30, "refund_days": 10}
+    path.with_name("limits.json").write_text(json.dumps(limits), encoding="utf-8")

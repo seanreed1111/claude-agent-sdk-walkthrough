@@ -65,7 +65,7 @@ uv run lesson answer 1   # what step 1 changes in the finished code
 uv run lesson steps      # all finished steps, side by side
 ```
 
-The finished agent, `src/skills_that_load/answers/step_6/`, is written to work with the real API too. That costs money, and hasn't been tried yet. Its settings use the `SKILLS_THAT_LOAD_` prefix:
+The finished agent, `src/skills_that_load/answers/step_6/`, is written to work with the real API too. That costs money, and hasn't been tried yet. Set `cwd` in its options to an empty folder, as [`tests/live/test_live_desk.py`](tests/live/test_live_desk.py) does, because the model can read every file in the folder where it works. Its settings use the `SKILLS_THAT_LOAD_` prefix:
 
 | Variable | Default | What it does |
 |---|---|---|
@@ -83,7 +83,7 @@ uv run pytest                              # offline: no key, nothing leaves you
 uv run pytest tests/test_sdk_facts.py      # what the SDK itself does. Run it after raising the pin
 ```
 
-The tests also play the checks on every finished step. Each one has to pass its own step and fail the next, so a check that always passes would be found.
+The tests also play the checks on every finished step. Each one has to pass its own step and fail the next. And 12 typical mistakes are built into the finished steps one at a time, and a check has to notice each.
 
 The model is scripted. So these tests show what the SDK and the CLI do, and that your code holds on a bad day. They can't show how often a real model opens a skill, and that hasn't been measured. One opt-in test plays the main job with the real model. It hasn't been run yet, and can cost up to $1.00 plus one response:
 

@@ -131,7 +131,8 @@ async def run(
         prepare(lab)
         async with ClaudeSDKClient(lab.seal(options)) as client:
             usage = await client.get_context_usage()
-            assert not lab.api.requests  # asking costs nothing
+            assert not lab.api.requests  # no model was asked
+            assert set(lab.api.other_calls) == {"/v1/messages/count_tokens"}  # not offline
             await client.query("go")
             messages = [message async for message in client.receive_response()]
         return Run(list(lab.api.requests), messages, usage)
@@ -193,6 +194,17 @@ async def test_an_empty_line_before_the_frontmatter_loses_the_description(tmp_pa
     assert NAME not in ran.checked and NAME not in ran.init["skills"]
 
 
+async def test_the_folder_names_a_skill_and_the_check_goes_by_the_frontmatter(
+    tmp_path: Path,
+) -> None:
+    """So the two names have to be the same."""
+    _, text = skill("refund-rules")
+    plugin = plugin_in(tmp_path / "p", ("refunds", text))
+    ran = await run(plugin, call("Skill", skill="desk:refunds"), skills=["desk:refunds"])
+    assert not ran.calls[0].failed
+    assert ran.checked == {NAME}
+
+
 async def test_a_description_is_cut_after_1536_characters(tmp_path: Path) -> None:
     long = "x" * 1_600 + "THE-END"
     ran = await run(plugin_in(tmp_path / "p", skill(description=long)))
@@ -211,7 +223,7 @@ async def test_with_too_many_skills_some_lose_their_description(tmp_path: Path) 
 # --- Opening one ----------------------------------------------------------------------------
 
 
-async def test_hooks_see_the_skill_tool_and_a_failed_try_is_no_post_tool_use(
+async def test_hooks_see_the_skill_tool_but_never_a_skill_that_does_not_exist(
     tmp_path: Path,
 ) -> None:
     seen: list[tuple[str, str]] = []
@@ -229,7 +241,7 @@ async def test_hooks_see_the_skill_tool_and_a_failed_try_is_no_post_tool_use(
         call("Skill", skill="nope"),
         hooks={"PreToolUse": [matcher], "PostToolUse": [matcher]},
     )
-    assert [name for event, name in seen if event == "PostToolUse"] == [NAME, "refund-rules"]
+    assert seen == [(e, n) for n in (NAME, "refund-rules") for e in ("PreToolUse", "PostToolUse")]
 
 
 @pytest.mark.parametrize("is_granted", [False, True])

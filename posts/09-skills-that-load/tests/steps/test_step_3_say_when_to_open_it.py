@@ -24,17 +24,17 @@ def test_the_skills_are_opened_without_being_asked_for(play_job: PlayJob, job: J
     )
 
 
-@pytest.mark.parametrize("job", [MAIN, OTHER], ids=lambda job: job.name)
-def test_late_and_damaged_orders_are_answered_by_the_rules(play_job: PlayJob, job: Job) -> None:
-    played = play_job(job)
+def test_damaged_orders_are_answered_by_the_rules(play_job: PlayJob) -> None:
+    played = play_job(MAIN)
     expect_full_run(played)
-    affordable = {ticket.number for ticket in job.tickets if ticket.price_usd <= 150}
-    wrong = [number for number in played.wrong if number in affordable]
-    expect(
-        not wrong,
-        f"These tickets were answered against the rules: {listed(wrong)}. Did you change more "
-        "than the description?",
-    )
+    if DAMAGED_PARCELS in played.opened:  # the test above is about the other case
+        damaged = {t.number for t in MAIN.tickets if "broken" in t.text or "damaged" in t.text}
+        wrong = [number for number in played.wrong if number in damaged]
+        expect(
+            not wrong,
+            f"The skill {DAMAGED_PARCELS} was opened, and these tickets were still answered "
+            f"against it: {listed(wrong)}. Did you change more than the description?",
+        )
 
 
 def test_a_question_about_something_else_opens_nothing(play_job: PlayJob) -> None:
@@ -42,7 +42,8 @@ def test_a_question_about_something_else_opens_nothing(play_job: PlayJob) -> Non
     expect_full_run(played)
     expect(
         not played.opened,
-        f"Nobody asked for money, and the model opened {listed(played.opened)}.",
+        f"Nobody asked for money, and the model opened {listed(played.opened)}. Say when to "
+        "open it, and not that it's for everything.",
     )
 
 

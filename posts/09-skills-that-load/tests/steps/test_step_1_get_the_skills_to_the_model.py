@@ -13,7 +13,6 @@ OURS = {f"{PLUGIN}:{REFUND_RULES}", f"{PLUGIN}:{DAMAGED_PARCELS}"}
 
 def test_the_model_is_told_about_both_skills_and_no_others(play_job: PlayJob) -> None:
     played = play_job(MAIN)
-    expect_full_run(played)
     told = set(played.offered)
     expect(
         bool(told),
@@ -32,6 +31,7 @@ def test_the_model_is_told_about_both_skills_and_no_others(play_job: PlayJob) ->
         f"The model was also told about {len(told - OURS)} skills that aren't yours, such as "
         f"{listed(sorted(told - OURS)[:3])}. List yours by name in skills=.",
     )
+    expect_full_run(played)
 
 
 @pytest.mark.parametrize("skill", [REFUND_RULES, DAMAGED_PARCELS])

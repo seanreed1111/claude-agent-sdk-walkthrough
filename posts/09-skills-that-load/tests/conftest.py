@@ -9,12 +9,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
 
 from skills_that_load.jobs import Job
-from skills_that_load.lab import Played, play
+from skills_that_load.lab import MakeAgent, Played, play
 from skills_that_load.load import LAST_STEP, answer, load_agent
 
 PlayJob = Callable[..., Played]
@@ -36,15 +37,21 @@ def agent_folder(request: pytest.FixtureRequest) -> Path:
 
 
 @pytest.fixture(scope="session")
-def play_job(agent_folder: Path) -> PlayJob:
+def make_agent(agent_folder: Path) -> MakeAgent:
+    return load_agent(agent_folder)
+
+
+@pytest.fixture(scope="session")
+def play_job(make_agent: MakeAgent) -> PlayJob:
     """Plays a job with the chosen agent. Each job is played once and shared by the checks."""
-    make_agent = load_agent(agent_folder)
     jobs: dict[str, Job] = {}
 
     @cache
     def played(name: str, variant: frozenset[str]) -> Played:
+        variants: dict[str, Any] = dict.fromkeys(variant, True)
+
         async def run() -> Played:
-            return await play(make_agent, jobs[name], **dict.fromkeys(variant, True))
+            return await play(make_agent, jobs[name], **variants)
 
         return anyio.run(run)
 
