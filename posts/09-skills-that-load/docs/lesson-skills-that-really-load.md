@@ -449,9 +449,9 @@ flowchart LR
     X --> M
 ```
 
-**What the guard can't do.** Play both again. The kettle gets its voucher, and the armchair goes to a person. The vase and the mirror are still paid without a photo, for two reasons:
+**What the guard can't do.** Play both again. The kettle gets its voucher, and the armchair goes to a person. The vase and the mirror are still paid without a photo. Two things are beyond this guard:
 
-- **Your code doesn't know that they're damaged.** That is in a sentence, and only the model reads sentences. If it matters to you, make it a fact: give the ticket a field that the customer fills in, and check that.
+- **Your code doesn't know what is damaged.** That is in a sentence, and only the model reads sentences. If it matters to you, make it a fact: give the ticket a field that the customer fills in, and check that.
 - **Opened isn't read.** The guard knows that the rules were opened at some point in this run. A model can open a skill and ask for a refund in one go, before it has seen the text. The limits hold all the same, because they don't depend on the model.
 
 Then why keep the skill, if code decides anyway? Because the guard only knows how to say no. The skill knows what to do for the customer: a voucher, a photo, a person.
