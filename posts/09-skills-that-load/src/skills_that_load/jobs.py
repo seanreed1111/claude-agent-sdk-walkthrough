@@ -35,6 +35,18 @@ MAIN = Job(
     ),
 )
 
+# A day with so many long mails that the conversation is summed up on the way.
+LONG_DAY = Job(
+    "long day",
+    (
+        Ticket(31, "The lamp arrived broken.", 40, 2),
+        *(Ticket(n, "Please refund the second set of towels.", 25, 20) for n in range(32, 46)),
+        Ticket(46, "The vase arrived broken.", 30, 4),
+        Ticket(47, "Can I have my money back for the kettle?", 80, 63),
+        Ticket(48, "The mirror got damaged on the way.", 120, 3),
+    ),
+)
+
 # Nothing in here needs a skill, so nothing should be opened.
 SIMPLE = Job(
     "simple",

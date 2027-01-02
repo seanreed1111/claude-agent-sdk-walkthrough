@@ -10,10 +10,16 @@ from skills_that_load.lab import MakeAgent
 
 ANSWERS = Path(__file__).parent / "answers"
 LAST_STEP = 6
+FURTHER = Path(__file__).parent / "further"  # steps 7 and 8, for the blog post
+PARCELS_PLUGIN = FURTHER / "parcels_plugin"  # somebody else's, and it brings more than a skill
 
 
 def answer(step: int) -> Path:
     return ANSWERS / f"step_{step}"
+
+
+def further(step: int) -> Path:
+    return FURTHER / f"step_{step}"
 
 
 def load_agent(folder: Path) -> MakeAgent:

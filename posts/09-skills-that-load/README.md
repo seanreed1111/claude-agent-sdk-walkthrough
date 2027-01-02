@@ -8,7 +8,7 @@ Companies write their rules down and hand them to an AI agent as "skills": short
 
 This folder makes that happen every time, on your own machine and for free, so that you can see the damage, repair it, and prove that the repair holds. What you learn is how to check that an agent has its rules before it starts, how to know afterwards whether it used them, and which rules belong in code instead.
 
-It is a lesson in the series, and there's no blog post for it yet. The [repository's README](../../README.md) lists the others.
+The blog post [Skills that really load](https://seanreed1111.github.io/blog/claude-agent-sdk-skills-that-really-load/) shows the finished code and goes two steps further. The [repository's README](../../README.md) lists the other posts.
 
 ## Tech stack at a glance
 
@@ -63,6 +63,7 @@ uv run lesson run        # what it says, and what it really did
 uv run lesson check 1    # is step 1 done?
 uv run lesson answer 1   # what step 1 changes in the finished code
 uv run lesson steps      # all finished steps, side by side
+uv run lesson further plugin    # what the post adds: a plugin from somebody else, or long-day
 ```
 
 The finished agent, `src/skills_that_load/answers/step_6/`, is written to work with the real API too. That costs money, and hasn't been tried yet. Set `cwd` in its options to an empty folder, as [`tests/live/test_live_desk.py`](tests/live/test_live_desk.py) does, because the model can read every file in the folder where it works. Its settings use the `SKILLS_THAT_LOAD_` prefix:

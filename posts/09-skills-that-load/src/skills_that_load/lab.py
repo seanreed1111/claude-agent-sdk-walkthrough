@@ -29,7 +29,13 @@ from skills_that_load.jobs import Job, right_action
 from skills_that_load.played_model import PlayedModel
 from skills_that_load.report import Report
 from skills_that_load.scripted_api import Request, ScriptedApi, ScriptedModel
-from skills_that_load.what_was_sent import ToolCall, offered_skills, open_skills, tool_calls
+from skills_that_load.what_was_sent import (
+    ToolCall,
+    asks_for_summary,
+    offered_skills,
+    open_skills,
+    tool_calls,
+)
 
 FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKE"
 MAX_TURNS = 80  # a run that has lost its place would go on for ever
@@ -116,6 +122,13 @@ class DeskWithoutOrders(InMemoryDesk):
         raise ConnectionError("the order system doesn't answer")
 
 
+class DeskWithLongMails(InMemoryDesk):
+    """Each ticket comes with everything that was ever written, as in many real help desks."""
+
+    async def read(self, number: int) -> str:
+        return f"{await super().read(number)}\nEarlier mails:\n{'Kind regards. ' * 1_300}"
+
+
 @dataclass(frozen=True)
 class Played:
     """One job from start to end: what the agent says, and what really happened."""
@@ -124,6 +137,11 @@ class Played:
     report: Report
     desk: InMemoryDesk
     requests: Sequence[Request]
+    left_behind: Sequence[str] = ()  # files in the folder where the agent worked
+
+    @property
+    def summaries(self) -> int:
+        return sum(asks_for_summary(request) for request in self.requests)
 
     @property
     def offered(self) -> dict[str, str]:
@@ -165,6 +183,7 @@ async def play(
     also_reads: Sequence[Path] = (),
     pays: float = 1.0,
     desk_hides_orders: bool = False,
+    has_long_mails: bool = False,
     change: Seal = lambda options: options,
 ) -> Played:
     """Play one job, offline.
@@ -172,7 +191,8 @@ async def play(
     The first four give the model a character. ``change`` damages the agent's options on the way
     to Claude Code, as a mistake in ``options()`` would.
     """
-    desk = (DeskWithoutOrders if desk_hides_orders else InMemoryDesk)(job.tickets)
+    make_desk = DeskWithLongMails if has_long_mails else InMemoryDesk
+    desk = (DeskWithoutOrders if desk_hides_orders else make_desk)(job.tickets)
     model = PlayedModel(
         breaks_rules=breaks_rules,
         skips_skills=skips_skills,
@@ -185,7 +205,8 @@ async def play(
         report = await agent.run(job.request, lambda options: lab.seal(change(options)))
         if lab.api.crashes:
             raise lab.api.crashes[0]
-        return Played(job, report, desk, tuple(lab.api.requests))
+        left_behind = sorted(path.name for path in lab.cwd.iterdir())
+        return Played(job, report, desk, tuple(lab.api.requests), left_behind)
 
 
 def without_the_skill_tool(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
@@ -216,6 +237,26 @@ def with_a_hook_that_refuses_skills(options: ClaudeAgentOptions) -> ClaudeAgentO
     return dataclasses.replace(options, hooks=hooks)
 
 
+def with_a_small_window(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+    """The smallest that Claude Code takes, so that a summary comes after a few tickets."""
+    env = {**options.env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "100000"}
+    return dataclasses.replace(options, env=env)
+
+
+def with_a_plugin_from(folder: Path, *skills: str) -> Seal:
+    """Somebody adds a plugin that they found, just as it is."""
+
+    def add(options: ClaudeAgentOptions) -> ClaudeAgentOptions:
+        names = options.skills if isinstance(options.skills, list) else []
+        return dataclasses.replace(
+            options,
+            plugins=[*options.plugins, {"type": "local", "path": str(folder)}],
+            skills=[*names, *skills],
+        )
+
+    return add
+
+
 Spoil = Callable[[Path], object]
 
 
@@ -234,6 +275,22 @@ def rename_the_file(path: Path) -> None:
 def start_with_an_empty_line(path: Path) -> None:
     """Now the first line isn't ``---``, so Claude Code can't read the description."""
     path.write_text("\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _add_notes(path: Path, *, before_the_rules: bool) -> None:
+    head, rules = path.read_text(encoding="utf-8").split("\n\n", 1)
+    notes = "\n".join(f"- Product {n}: comes in one box, well padded." for n in range(1, 601))
+    parts = [notes, rules] if before_the_rules else [rules, notes]
+    path.write_text("\n\n".join([head, *parts]), encoding="utf-8")
+
+
+def add_notes_before_the_rules(path: Path) -> None:
+    """A skill grows. Somebody puts a list of 600 products in front, and it still works."""
+    _add_notes(path, before_the_rules=True)
+
+
+def add_notes_after_the_rules(path: Path) -> None:
+    _add_notes(path, before_the_rules=False)
 
 
 def set_other_limits(path: Path) -> None:

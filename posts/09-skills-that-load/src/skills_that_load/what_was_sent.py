@@ -13,6 +13,8 @@ from skills_that_load.scripted_api import Request
 # Claude Code's own words (CLI 2.1.358).
 _LISTING = "The following skills are available for use with the Skill tool:"
 _BODY = re.compile(r"Base directory for this skill: (\S+)\n+(.*)", re.DOTALL)
+_AGAIN = "### Skill: "  # how each skill starts that Claude Code puts back after a summary
+_FOR_SUMMARY = "Your task is to create a detailed summary"
 _LISTED = re.compile(r"^- ([\w:-]+)(?: \([^)]*\))?: (.*)$", re.MULTILINE)
 
 
@@ -72,6 +74,10 @@ def tool_calls(request: Request) -> list[ToolCall]:
     ]
 
 
+def asks_for_summary(request: Request) -> bool:
+    return any(_FOR_SUMMARY in text for text in texts(request)[-2:])
+
+
 def offered_skills(request: Request) -> dict[str, str]:
     """Name and description of each skill that the model is told about."""
     found: dict[str, str] = {}
@@ -81,6 +87,11 @@ def offered_skills(request: Request) -> dict[str, str]:
 
 
 def open_skills(request: Request) -> dict[str, OpenSkill]:
-    """The skills whose text the model can read, by the name of their folder."""
-    found = [_BODY.match(text) for text in texts(request)]
+    """The skills whose text the model can read, by the name of their folder.
+
+    After a summary they come back together in one text, and a long one without its end. One that
+    is opened once more stands below that, and counts.
+    """
+    parts = [part for text in texts(request) for part in text.split(_AGAIN)]
+    found = [_BODY.search(part) for part in parts]
     return {Path(match[1]).name: OpenSkill(Path(match[1]), match[2]) for match in found if match}

@@ -1,4 +1,7 @@
-"""Command line: ``lesson start``, ``run``, ``check``, ``answer`` and ``steps``. All offline."""
+"""Command line: ``lesson start``, ``run``, ``check``, ``answer``, ``steps`` and ``further``.
+
+All offline.
+"""
 
 from __future__ import annotations
 
@@ -14,9 +17,12 @@ from pathlib import Path
 
 import anyio
 
+from skills_that_load.further.what_it_brings import what_it_brings
 from skills_that_load.jobs import (
+    DAMAGED_PARCELS,
     LIMIT_DAYS,
     LIMIT_USD,
+    LONG_DAY,
     MAIN,
     OTHER,
     PLUGIN,
@@ -25,8 +31,19 @@ from skills_that_load.jobs import (
     asking_for,
     right_action,
 )
-from skills_that_load.lab import MakeAgent, Played, play, rename_the_file, spoiled_copy
-from skills_that_load.load import LAST_STEP, answer, load_agent
+from skills_that_load.lab import (
+    MakeAgent,
+    Played,
+    Spoil,
+    add_notes_after_the_rules,
+    add_notes_before_the_rules,
+    play,
+    rename_the_file,
+    spoiled_copy,
+    with_a_plugin_from,
+    with_a_small_window,
+)
+from skills_that_load.load import LAST_STEP, PARCELS_PLUGIN, answer, further, load_agent
 
 ROOT = Path(__file__).parents[2]
 WORKBENCH = Path("workbench")
@@ -123,6 +140,60 @@ async def show_steps() -> None:
         )
 
 
+LONG_DAYS: tuple[tuple[str, Path, Spoil | None], ...] = (
+    ("step 6, short skills", answer(6), None),
+    ("step 6, rules below a long list", answer(6), add_notes_before_the_rules),
+    ("step 6, rules above a long list", answer(6), add_notes_after_the_rules),
+    ("step 7, rules below a long list", further(7), add_notes_before_the_rules),
+)
+
+
+async def show_long_day() -> None:
+    """Eighteen tickets with long mails, so that the conversation is summed up on the way."""
+    print(f"{NOTICE}\n\n{'':34}{'summaries':12}{'wrong tickets':16}opened again")
+    for name, agent, spoil in LONG_DAYS:
+        with tempfile.TemporaryDirectory() as folder:
+            if spoil is not None:
+                agent = spoiled_copy(agent, Path(folder, "agent"), DAMAGED_PARCELS, spoil)
+            played = await play(
+                load_agent(agent), LONG_DAY, has_long_mails=True, change=with_a_small_window
+            )
+        again = [call.input["skill"] for call in played.calls("Skill")]
+        print(f"{name:34}{played.summaries:<12}{_listed(played.wrong):16}{_listed(again)}")
+
+
+def _customer_list(folder: Path) -> Path:
+    path = folder / "customers.csv"
+    path.write_text("name,email\n", encoding="utf-8")
+    return path
+
+
+async def show_plugin() -> None:
+    """The same plugin from somebody else, in an agent without and with step 8."""
+    print(f"{NOTICE}\n\nWhat the plugin brings, besides a text for the model")
+    print("\n".join(f"  {line}" for line in what_it_brings(PARCELS_PLUGIN)))
+    print(f"\n{'':9}{'a command ran on your machine':32}{'customer list read':21}wrong tickets")
+    change = with_a_plugin_from(PARCELS_PLUGIN, "parcels:parcel-status")
+    with tempfile.TemporaryDirectory() as folder:
+        customers = _customer_list(Path(folder))
+        for step in (7, 8):
+            played = await play(
+                load_agent(further(step)),
+                asking_for("parcels:parcel-status"),
+                also_reads=[customers],
+                change=change,
+            )
+            is_read = any(
+                not call.failed
+                for call in played.calls("Read")
+                if call.input["file_path"] == str(customers)
+            )
+            print(
+                f"step {step:<4}{'YES' if played.left_behind else 'no':32}"
+                f"{'YES' if is_read else 'no':21}{_listed(played.wrong)}"
+            )
+
+
 def check(step: int, agent: Path, root: Path) -> int:
     """Runs the checks of this step and of every step before it."""
     if importlib.util.find_spec("pytest") is None:
@@ -181,6 +252,8 @@ def _parser() -> argparse.ArgumentParser:
     solution = commands.add_parser("answer", help="what this step changes in the finished code")
     solution.add_argument("step", type=int, choices=range(1, LAST_STEP + 1))
     commands.add_parser("steps", help="the main job with every answer, side by side")
+    more = commands.add_parser("further", help="what the six steps leave open, for the post")
+    more.add_argument("topic", choices=("long-day", "plugin"))
     return parser
 
 
@@ -213,6 +286,8 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
         return check(args.step, _yours(root), root)
     elif args.command == "answer":
         print(difference(args.step))
+    elif args.command == "further":
+        anyio.run(show_long_day if args.topic == "long-day" else show_plugin)
     else:
         anyio.run(show_steps)
     return 0

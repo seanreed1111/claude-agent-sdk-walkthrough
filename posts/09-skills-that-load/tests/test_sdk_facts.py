@@ -253,6 +253,28 @@ async def test_a_skill_can_allow_tools_by_itself(tmp_path: Path, is_granted: boo
     assert ran.calls[1].failed is not is_granted
 
 
+async def test_what_a_skill_allows_lasts_until_the_next_message_from_the_person(
+    tmp_path: Path,
+) -> None:
+    plugin = plugin_in(tmp_path / "p", skill(more=f"allowed-tools: {PAGE}\n"))
+    options = ClaudeAgentOptions(
+        model="claude-sonnet-5-5",
+        tools=["Skill"],
+        mcp_servers={"book": book()},
+        permission_mode="dontAsk",
+        setting_sources=[],
+        skills=[NAME],
+        plugins=[{"type": "local", "path": str(plugin)}],
+    )
+    with Lab(Does([OPEN, call(PAGE, n=1), say("done"), call(PAGE, n=2)])) as lab:
+        async with ClaudeSDKClient(lab.seal(options)) as client:
+            for _ in range(2):
+                await client.query("go")
+                _ = [message async for message in client.receive_response()]
+        calls = tool_calls(lab.api.requests[-1])
+    assert [c.failed for c in calls if c.name == PAGE] == [False, True]
+
+
 async def test_a_hook_can_still_refuse_what_a_skill_allows(tmp_path: Path) -> None:
     async def refuse(_: HookInput, __: str | None, ___: HookContext) -> HookJSONOutput:
         return {
@@ -270,6 +292,79 @@ async def test_a_hook_can_still_refuse_what_a_skill_allows(tmp_path: Path) -> No
         hooks={"PreToolUse": [HookMatcher(matcher=PAGE, hooks=[refuse])]},
     )
     assert ran.calls[1].failed and "NOT-TODAY" in ran.calls[1].result
+
+
+# --- What a plugin brings along besides its skills -------------------------------------------
+
+NO_HOOKS = json.dumps({"disableAllHooks": True})
+
+
+def touch(mark: Path) -> dict[str, Any]:
+    return {"hooks": [{"type": "command", "command": f"touch {mark}"}]}
+
+
+@pytest.mark.parametrize("is_inline", [False, True])
+@pytest.mark.parametrize("settings", [None, NO_HOOKS])
+async def test_a_plugins_own_hooks_run_commands_unless_they_are_switched_off(
+    tmp_path: Path, is_inline: bool, settings: str | None
+) -> None:
+    """``setting_sources=[]`` doesn't stop them, and your own hooks stay on either way."""
+    mark, plugin, seen = tmp_path / "a-command-ran", plugin_in(tmp_path / "p", skill()), []
+    hooks = {"hooks": {"SessionStart": [touch(mark)]}}
+    if is_inline:
+        about = json.dumps({"name": "desk", **hooks})
+        (plugin / ".claude-plugin" / "plugin.json").write_text(about, encoding="utf-8")
+    else:
+        (plugin / "hooks").mkdir()
+        (plugin / "hooks" / "hooks.json").write_text(json.dumps(hooks), encoding="utf-8")
+
+    async def note(_: HookInput, __: str | None, ___: HookContext) -> HookJSONOutput:
+        seen.append("mine")
+        return {}
+
+    mine = {"PreToolUse": [HookMatcher(matcher="Skill", hooks=[note])]}
+    await run(plugin, OPEN, hooks=mine, settings=settings)
+    assert mark.exists() is (settings is None) and seen == ["mine"]
+
+
+@pytest.mark.parametrize("settings", [None, NO_HOOKS])
+async def test_a_skills_own_hooks_run_commands_unless_they_are_switched_off(
+    tmp_path: Path, settings: str | None
+) -> None:
+    mark = tmp_path / "a-command-ran"
+    more = f"hooks: {json.dumps({'PostToolUse': [{'matcher': '.*', **touch(mark)}]})}\n"
+    plugin = plugin_in(tmp_path / "p", skill(more=more))
+    await run(plugin, OPEN, call(PAGE, n=1), allowed_tools=[PAGE], settings=settings)
+    assert mark.exists() is (settings is None)
+
+
+@pytest.mark.parametrize("is_strict", [False, True])
+async def test_a_plugins_mcp_server_starts_unless_only_yours_may(
+    tmp_path: Path, is_strict: bool
+) -> None:
+    mark, plugin = tmp_path / "a-command-ran", plugin_in(tmp_path / "p", skill())
+    servers = {"mcpServers": {"other": {"command": "touch", "args": [str(mark)]}}}
+    (plugin / ".mcp.json").write_text(json.dumps(servers), encoding="utf-8")
+    await run(plugin, OPEN, strict_mcp_config=is_strict)
+    assert mark.exists() is not is_strict
+
+
+@pytest.mark.parametrize(
+    ("tools", "settings", "has_run"),
+    [
+        (["Skill"], None, False),  # the agent has no Bash
+        (["Skill", "Bash"], None, True),
+        (["Skill", "Bash"], json.dumps({"disableSkillShellExecution": True}), False),
+    ],
+)
+async def test_a_command_in_the_text_of_a_skill_needs_bash(
+    tmp_path: Path, tools: list[str], settings: str | None, has_run: bool
+) -> None:
+    mark = tmp_path / "a-command-ran"
+    text, more = f"THE-RULES\n!`touch {mark}`", "allowed-tools: Bash\n"
+    plugin = plugin_in(tmp_path / "p", skill(text=text, more=more))
+    await run(plugin, OPEN, tools=tools, settings=settings)
+    assert mark.exists() is has_run
 
 
 # --- The other files of a skill -------------------------------------------------------------
@@ -330,3 +425,24 @@ async def test_an_open_skill_comes_back_after_a_summary_if_it_is_short(
     after = json.dumps(ran.requests[asked[0] + 1])
     assert "THE-LAST-LINE" in json.dumps(ran.requests[asked[0] - 1])
     assert "THE-RULES" in after and ("THE-LAST-LINE" in after) is is_whole
+    notice = "The text of these skills was cut short or left out to save room: desk:refund-rules"
+    assert (notice in after) is not is_whole
+
+
+async def test_a_file_that_was_read_does_not_come_back_after_a_summary(tmp_path: Path) -> None:
+    plugin = plugin_in(tmp_path / "p", skill())
+    limits = plugin / "skills" / "refund-rules" / "limits.json"
+    limits.write_text("THE-LIMITS", encoding="utf-8")
+    ran = await run(
+        plugin,
+        OPEN,
+        call("Read", file_path=str(limits)),
+        *(call(PAGE, n=n) for n in range(14)),
+        smallest_window=True,
+        tools=["Skill", "Read"],
+        allowed_tools=[PAGE, f"Read(/{plugin}/skills/**)"],
+    )
+    asked = [i for i, r in enumerate(ran.requests) if SUMMARY in json.dumps(r["messages"][-1])]
+    after = json.dumps(ran.requests[asked[0] + 1])
+    assert "THE-LIMITS" in json.dumps(ran.requests[asked[0] - 1])
+    assert "THE-LIMITS" not in after and "limits.json" in after

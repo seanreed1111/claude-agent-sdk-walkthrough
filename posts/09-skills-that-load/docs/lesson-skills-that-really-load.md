@@ -532,11 +532,11 @@ flowchart TB
 
 This part names three things that the six steps leave open. Each has a test in [`tests/test_sdk_facts.py`](../tests/test_sdk_facts.py) that shows it.
 
-**A long run.** When the conversation gets too long, Claude Code replaces it with a summary ([lesson 8](../../08-long-runs/docs/lesson-long-runs-that-forget.md)). A skill that was open comes back after that by itself, but a long one comes back without its end. The docs give the limit as 5,000 tokens for each skill, and 25,000 for all of them. So put the rules that matter at the top of a `SKILL.md`.
+**A long run.** When the conversation gets too long, Claude Code replaces it with a summary ([lesson 8](../../08-long-runs/docs/lesson-long-runs-that-forget.md)). A skill that was open comes back after that by itself, but a long one comes back without its end. The docs give the limit as 5,000 tokens for each skill, and 25,000 for all of them. So put the rules that matter at the top of a `SKILL.md`. `uv run lesson further long-day` plays it, and [`further/step_7`](../src/skills_that_load/further/step_7/agent.py) has the agent open its skills again.
 
 **Many skills.** The list has a budget too. Of 150 skills with descriptions of about 240 characters, all names arrived and some of the descriptions didn't. A skill without a description is back at step 3.
 
-**Somebody else's skill.** A `SKILL.md` can have a line `allowed-tools`. Once the skill is open, those tools go through without asking, even if your program never allowed them. Read that line before you load a skill that you didn't write. A guard like the one in step 6 still runs.
+**Somebody else's skill.** A `SKILL.md` can have a line `allowed-tools`. Once the skill is open, those tools go through without asking, even if your program never allowed them. Read that line before you load a skill that you didn't write. A guard like the one in step 6 still runs. A whole plugin can bring more than that: its hooks are commands that run on your machine, whatever `setting_sources` says. `uv run lesson further plugin` shows it, and [`further/step_8`](../src/skills_that_load/further/step_8/agent.py) stops both.
 
 ## Try next
 
