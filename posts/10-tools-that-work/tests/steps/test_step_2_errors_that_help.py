@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from tests.conftest import PlayJob
-from tests.steps.expect import expect, expect_easy_still_works, expect_full_run, last_error, listed
+from tests.conftest import AskTools, PlayJob
+from tests.steps.expect import (
+    expect,
+    expect_easy_still_works,
+    expect_full_run,
+    last_error,
+    listed,
+    result_of,
+)
 from tools_that_work.jobs import EASY, MAIN, OTHER, Job
 
 
@@ -15,7 +22,8 @@ def test_a_long_booking_is_made_in_pieces(play_job: PlayJob, job: Job, title: st
     expect_full_run(played)
     expect(
         played.problems.get(title) != "not booked",
-        f"{title} is longer than a booking can be, and the model gave up.{last_error(played)} "
+        f"{title} is longer than a booking can be, and the model gave up."
+        f"{last_error(played, title)} "
         "Catch Refused, and say how many hours a booking can have at most.",
     )
 
@@ -57,3 +65,26 @@ def test_a_wrong_date_is_corrected(play_job: PlayJob) -> None:
 
 def test_the_easy_job_still_works(play_job: PlayJob) -> None:
     expect_easy_still_works(play_job(EASY))
+
+
+def test_a_room_that_does_not_exist_is_explained(ask_tools: AskTools) -> None:
+    booking = {"room": "R-99", "day": "2027-03-03", "start": "09:00", "end": "10:00"}
+    answer = result_of(
+        ask_tools(("create_booking", {**booking, "title": "Interview", "member": "M-17"}))
+    )
+    expect(
+        answer.failed and len(answer.result.split()) >= 4,
+        f"The model asked for R-99, which doesn't exist, and read {answer.result!r}. That's the "
+        "code no_such_room.",
+    )
+
+
+def test_an_error_does_not_speak_of_python(play_job: PlayJob) -> None:
+    played = play_job(MAIN, "writes_us_dates")
+    expect_full_run(played)
+    raw = [c.result for c in played.calls if "pydantic" in c.result or "[type=" in c.result]
+    expect(
+        not raw,
+        f"The model reads Pydantic's own text: {' '.join(''.join(raw[:1]).split())[:160]}... "
+        "Go through exc.errors() and write a sentence for each input.",
+    )

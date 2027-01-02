@@ -57,7 +57,7 @@ flowchart LR
     F -- "a text, and whether it's an error" --> M
 ```
 
-It doesn't see your docstring, your comments, your type hints or your tests. It gets one text on the way in and one text on the way out. Your tool is that text, and the code behind it is a detail.
+It doesn't see your comments, the docstring of your function or your tests. It gets one text on the way in and one text on the way out. Your tool is that text, and the code behind it is a detail.
 
 Three things make mistakes here expensive:
 
@@ -152,7 +152,7 @@ flowchart LR
     M -- "booked, booked, 422 ..." --> P
 ```
 
-Each of the six has its own cause, and each step removes one. Look at the definitions first, because that's all the model had:
+Each of the six has its own cause, and each step removes one. Look at the definitions first, because that's all the model had. This is the last of the three:
 
 ```bash
 uv run lesson tools
@@ -172,7 +172,7 @@ create_booking: Create booking
 
 **Why.** The team lunch is on March 4. The model wrote `03/04/2027`, like the person's own country would. Your `_parse_day` is friendly and takes what comes, so it read the day first: April 3. Two reasonable guesses, one wrong booking, no error.
 
-**What.** In this step the model is told which form you want, and everything else is turned away.
+**What.** In this step the model is told which form you want, and what isn't a date or a time is turned away.
 
 You need both halves. A description alone is a request, and a model can miss it. A check alone turns the model away without telling it what you wanted.
 
@@ -189,7 +189,7 @@ async def create_booking(given: dict[str, Any]) -> Result:
     wanted = NewBooking.model_validate(given)  # wanted.day is a date now
 ```
 
-Isn't checking twice too much? Claude Code's side does check the call against your schema before your function runs. This is what it catches and what it doesn't:
+Isn't checking twice too much? The SDK does check the call against your schema, in your own Python process, before your function runs. This is what it catches and what it doesn't:
 
 | In your schema | Checked before your function runs? |
 |---|---|
@@ -200,9 +200,24 @@ Isn't checking twice too much? Claude Code's side does check the call against yo
 
 So the line with `model_validate` isn't decoration. Without it, `03/04/2027` still reaches your code.
 
+Two surprises come with the Pydantic model:
+
+- **Its docstring goes to the model.** Write one under `class NewBooking`, and it becomes the description of the whole set of inputs. That can help, and a note for your colleagues belongs in a comment. `uv run lesson tools` shows it if there is one.
+- **A time can have a time zone.** The schema says `"format": "time"`, so a model may well send `09:00:00Z`. Pydantic takes it, and then Python refuses to compare it with a time that has no zone. The office has one clock, so turn such a time away in the same place as a wrong date:
+
+```python
+def _without_zone(clock: time) -> time:
+    if clock.tzinfo is not None:
+        raise ValueError("a time zone isn't needed")
+    return clock
+
+
+Clock = Annotated[time, AfterValidator(_without_zone)]  # start: Clock = Field(...)
+```
+
 The short form, `{"day": str}`, has a trap of its own. Write `{"day": date}` or `{"size": Literal["small", "large"]}`, and the model sees a plain text input: no date, no list of values, no warning. `{"day": Annotated[str, "YYYY-MM-DD"]}` does carry its description over. For anything with a rule, use a Pydantic model.
 
-**Your task.** Write `NewBooking` with a description for each input, use it for the definition and for the check, and delete `_parse_day`. `Booking(**wanted.model_dump())` makes the booking. Give all three tools a sentence that says what they do. `get_bookings` can keep its `{"room": str}` for now.
+**Your task.** Write `NewBooking` with a description for each input, use it for the definition and for the check, and delete `_parse_day`. `start` and `end` are a `Clock`. `Booking(**wanted.model_dump())` makes the booking. Give all three tools a sentence that says what they do. `get_bookings` can keep its `{"room": str}` for now.
 
 ```bash
 uv run lesson check 1
@@ -214,7 +229,7 @@ flowchart LR
     M -- "2027-03-04" --> V{"model_validate"}
     M -. "03/04/2027" .-> V
     V -- "a date" --> S[("booking system")]
-    V -- "anything else" --> E["error"]
+    V -- "no date" --> E["error"]
 ```
 
 The lunch is on the right day. Now play a model that misses your description:
@@ -244,7 +259,7 @@ It's the same with any exception. A `KeyError` arrives as `'R-99'`, and a `Runti
 There are two kinds:
 
 1. **The system says no.** It raises `Refused`, with a `code`: `no_such_room`, `too_long` or `closed`. Translate each into a sentence. The limits are in `rooms.py` as `MAX_HOURS`, `OPENS` and `CLOSES`, so take them from there.
-2. **The input is wrong.** `model_validate` raises a `ValidationError`. Its own text is long and speaks of Python. `exc.errors()` is a list, and each entry has the name of the input in `["loc"][0]` and what the model sent in `["input"]`. You have a good sentence about the right form already: the description, in `NewBooking.model_fields[name].description`.
+2. **The input is wrong.** `model_validate` raises a `ValidationError`. Its own text is long and speaks of Python. `exc.errors()` is a list, and each entry has the name of the input in `["loc"][0]` and what the model sent in `["input"]`. You have a good sentence about the right form already: the description, in `NewBooking.model_fields[name].description`. (An input that's missing or isn't a string never gets this far. The SDK turns it away with an "Input validation error" of its own.)
 
 Send them like this:
 
@@ -258,6 +273,8 @@ The key is `is_error`. In other languages, and in the MCP protocol itself, it's 
 
 - `4 hours` tells it to book in pieces.
 - `YYYY-MM-DD` tells it how to write the day.
+
+If several errors name a number of hours, or one names two, it takes the smallest.
 
 ```bash
 uv run lesson check 2
@@ -290,7 +307,7 @@ get_bookings {"room": "R-01"}
   -> <persisted-output> | Output too large (84.6KB). Full output saved to: ... (2,245 characters)
 ```
 
-Your tool returned a whole year of bookings. Claude Code passes on up to 50,000 characters. Beyond that it writes the answer to a file, and gives the model the path and the first 2,000 characters. This agent has no tool to open files. And it isn't marked as an error, so a model that isn't careful takes the beginning for the whole.
+Your tool returned a whole year of bookings. Claude Code passes on up to 50,000 characters. Beyond that it writes the answer to a file, and gives the model the path and the first 2,000 characters. If it's far longer, the model gets only a message that it's too long. This agent has no tool to open files. And it isn't marked as an error, so a model that isn't careful takes the beginning for the whole.
 
 Below the limit there's a cost as well. An answer stays in the conversation and is sent again with every request that follows.
 
@@ -354,7 +371,9 @@ So `create_booking` has to check as well. The booking system doesn't, as you've 
 **Your task.**
 
 1. Write `find_free_rooms` with the four inputs `day`, `start`, `end` and `people`. It answers with one line per room, the smallest first, and only a few of them.
-2. In `create_booking`, compare the new booking with `system.bookings()` before you book. If the room is taken, return an error like `R-05 is taken. Free instead: R-06, R-07`.
+   The checks read lines like `R-06: 8 seats`.
+2. Say no in `find_free_rooms` already when no room could ever fit: more people than the largest room has seats, outside the opening hours, longer than `MAX_HOURS`, or an end before the start. Otherwise the model picks a room, and is refused one call later. Return these as errors, in the words of step 2. For the last one, Pydantic's `@model_validator(mode="after")` can compare two inputs. Its error has an empty `["loc"]`, because it's about both.
+3. In `create_booking`, compare the new booking with `system.bookings()` before you book. If the room is taken, return an error like `R-05 is taken. Free instead: R-06, R-07`, with rooms that have at least as many seats.
 
 ```bash
 uv run lesson check 4
@@ -373,7 +392,7 @@ The planning meeting has a free room.
 
 **What stays open.** With `--skips-looking`, the run still shows `THE ROOM IS TOO SMALL`. `create_booking` doesn't know how many people come, so it can't tell. It's the same kind of gap, and the first exercise under [Try next](#try-next).
 
-**How many tools are right?** As few as the questions need. The docs say that up to about ten are fine to show in full, and that models choose less well beyond 30 to 50. But count the questions, not the functions of the system behind them.
+**How many tools are right?** As few as the questions need. [The docs](https://code.claude.com/docs/en/agent-sdk/tool-search) say that a model chooses less well with more than 30 to 50 tools loaded at once, and that tool search is the answer there, while with fewer than about ten, loading them all is typically faster. But count the questions first, not the functions of the system behind them.
 
 - ✅ Start from the sentence that a person says, and build the tool that answers it.
 - ✅ Check again at the moment of writing, even if another tool has just checked.
@@ -404,9 +423,11 @@ The idea has a name, **idempotent**: doing it twice has the same effect as doing
 2. **What do you answer?** "This is booked already, in R-08. Nothing more to do." It's a success, not an error. The model wanted a booking, and there is one.
 3. **In which order?** First "is this booked already?", then "is the room taken?". The other way round, the model meets its own booking again.
 
-Then you can write a better error for the lost answer, too. Catch the `TimeoutError`, and say what you know: it may be booked or not, and it's safe to send the same call again.
+Then you can write a better error for the lost answer, too. Catch the `TimeoutError`, and say what you know: it may be booked or not, and the same call can be sent again, because you look first. Don't report a success. The call may have got lost on its way there, and then nothing is booked. From your side that looks the same.
 
-**Your task.** Add that to `create_booking`. In the error, keep the words `no answer`, which the played model goes by.
+While you're at it, catch the rest. Any other exception would still reach the model as bare text, and that text can hold an address or a password of yours. Write it to your log with `logger.exception`, and give the model one honest sentence.
+
+**Your task.** Add that to `create_booking`, and the last `except` to `find_free_rooms` too. In the error for the lost answer, keep the words `no answer`, which the played model goes by.
 
 ```bash
 uv run lesson check 5
@@ -427,7 +448,11 @@ flowchart LR
 
 The training is there once, and the second run adds nothing.
 
-**What stays open.** Between your look and your booking, somebody else can be faster. Your tool can make that rare, and only the system behind it can rule it out, with a rule that no room has two bookings at a time, or with a key that you send along and that it accepts once. If yours takes such a key, build it from the same five things, and not at random, or each try gets a new one.
+**What stays open.** This makes a double booking rare, and not impossible:
+
+- **Between your look and your booking, something can change.** Somebody else can be faster. Or your own first call was only slow, and is booked a moment after you looked. Only the system behind it can rule that out, with a rule that no room has two bookings at a time, or with a key that you send along and that it accepts once. If yours takes such a key, build it from the same five things, and not at random, or each try gets a new one.
+- **The model writes the title.** If it writes "Training" first and "Team training" the second time, that's two wishes to your code.
+- **Somebody who wants two rooms at once** has to give them two titles.
 
 - ✅ Assume that every call that changes something will come twice.
 - ❌ Don't tell the model "never retry". Then a lost answer becomes a wish that nobody knows the state of.
@@ -489,9 +514,9 @@ step  Interview    Team lunch   Workshop     Client call  Planning     Training 
 1     ok           ok           WRONG        WRONG        WRONG        WRONG        WRONG        15,167 characters
 2     ok           ok           ok           WRONG        WRONG        WRONG        WRONG        15,233 characters
 3     ok           ok           ok           ok           WRONG        WRONG        WRONG        694 characters
-4     ok           ok           ok           ok           ok           WRONG        WRONG        920 characters
-5     ok           ok           ok           ok           ok           ok           WRONG        962 characters
-6     ok           ok           ok           ok           ok           ok           ok           962 characters
+4     ok           ok           ok           ok           ok           WRONG        WRONG        828 characters
+5     ok           ok           ok           ok           ok           ok           WRONG        870 characters
+6     ok           ok           ok           ok           ok           ok           ok           870 characters
 ```
 
 When a tool isn't used well, look at the calls and ask one question at a time:
@@ -536,7 +561,7 @@ flowchart TB
 - ✅ Pin the SDK, and run `tests/test_sdk_facts.py` after raising it.
 - ❌ Don't write `Literal`, `Enum` or `date` into the short form `{"day": date}`. The model sees plain text.
 - ❌ Don't write `isError` in Python. It's ignored.
-- ❌ Don't let an exception do the talking.
+- ❌ Don't let an exception do the talking. Log it, and write the sentence yourself.
 - ❌ Don't ask the model for what your program knows.
 
 ## What this lesson can't show
@@ -553,7 +578,7 @@ This part names four things that the six steps leave open. Each has a test in [`
 
 **Slow tools.** The setting `MCP_TOOL_TIMEOUT`, in milliseconds, goes into `ClaudeAgentOptions(env=...)`. When the time is up, the model reads "timed out", and your function is cancelled where it stands. What it has sent to another system by then isn't undone, so you're back at step 5.
 
-**Many tools.** This agent has `tools=[]`, so the model gets your definitions in full. Give it `ToolSearch`, or all built-in tools, and your tools are held back: the model sees their names, and has to look up the rest before it can call one. Then the name has to say what the tool is for.
+**Many tools.** This agent has `tools=[]`, so the model gets your definitions in full. `tools=["Bash", "Read"]` changes nothing about that. Add `ToolSearch` to the list, or leave `tools` out and get all built-in tools, and yours are held back: the model sees their names, and has to look up the rest before it can call one. Then the name has to say what the tool is for.
 
 **An answer that has to be long.** `ToolAnnotations(maxResultSizeChars=200_000)` lets a contract or a log through in one piece. Use it for the one tool that needs it.
 
@@ -564,5 +589,6 @@ Each of these builds on your finished tools:
 1. Give `create_booking` an input `people`, and refuse a room that's too small. The played model fills it in as soon as it's there. Then play `--skips-looking` again.
 2. Write a tool `cancel_booking`. What does it need, so that nobody can cancel somebody else's booking? What does it answer the second time?
 3. Tell the person in which room they are, and who pays. Which text do you have to change, the prompt or the tool's answer?
-4. Print `uv run lesson tools` for an agent of your own, with the function `our_tools` in [`what_was_sent.py`](../src/tools_that_work/what_was_sent.py), and give it to a colleague. Ask them to write down a call.
-5. Read the finished tools in [`answers/step_6.py`](../src/tools_that_work/answers/step_6.py), and [the architecture page](architecture.md) on how the lab works.
+4. The finished tools book a room for last Tuesday without a word. Which of them should say no, and what should the error say? Your program knows today's date, so don't ask the model for it.
+5. Print `uv run lesson tools` for an agent of your own, with the function `our_tools` in [`what_was_sent.py`](../src/tools_that_work/what_was_sent.py), and give it to a colleague. Ask them to write down a call.
+6. Read the finished tools in [`answers/step_6.py`](../src/tools_that_work/answers/step_6.py), and [the architecture page](architecture.md) on how the lab works.

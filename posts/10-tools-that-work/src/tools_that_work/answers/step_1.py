@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from datetime import date, time
-from typing import Any
+from typing import Annotated, Any
 
 from claude_agent_sdk import McpSdkServerConfig, create_sdk_mcp_server, tool
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from tools_that_work.rooms import Booking, RoomSystem
 
@@ -19,13 +19,21 @@ def _text(text: str) -> Result:
     return {"content": [{"type": "text", "text": text}]}
 
 
-class NewBooking(BaseModel):
-    """What the model has to send. It sees the types and the descriptions."""
+def _without_zone(clock: time) -> time:
+    """A model may send 09:00:00Z. The office has one clock, so don't guess what it means."""
+    if clock.tzinfo is not None:
+        raise ValueError("a time zone isn't needed")
+    return clock
 
+
+Clock = Annotated[time, AfterValidator(_without_zone)]
+
+
+class NewBooking(BaseModel):
     room: str = Field(description="The room's id from get_rooms, like R-07")
     day: date = Field(description="YYYY-MM-DD, like 2027-03-31")
-    start: time = Field(description="HH:MM on a 24-hour clock, like 09:00")
-    end: time = Field(description="HH:MM on a 24-hour clock, like 17:30")
+    start: Clock = Field(description="HH:MM on a 24-hour clock, like 09:00")
+    end: Clock = Field(description="HH:MM on a 24-hour clock, like 17:30")
     title: str = Field(description="What it's for, in the person's words")
     member: str = Field(description="The member who pays, like M-17")
 

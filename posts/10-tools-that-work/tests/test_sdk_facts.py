@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass, replace
 from datetime import date
+from datetime import time as clock_time
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -125,6 +126,17 @@ async def test_a_pydantic_schema_arrives_with_choices_limits_and_descriptions() 
     assert schema["required"] == ["size", "day"]
 
 
+class Explained(BaseModel):
+    """A note for colleagues."""
+
+    day: str
+
+
+async def test_the_docstring_of_the_inputs_goes_to_the_model() -> None:
+    ran = await run([echo("a", Explained.model_json_schema())])
+    assert ran.schema("a")["description"] == "A note for colleagues."
+
+
 # --- What is checked before your function runs ----------------------------------------------
 
 
@@ -179,6 +191,17 @@ async def test_only_is_error_marks_an_error(key: str, is_seen: bool) -> None:
 
     ran = await run([a], [asks("a")])
     assert ran.calls[0].failed is is_seen
+
+
+async def test_a_time_with_a_time_zone_gets_through_and_cannot_be_compared() -> None:
+    class Start(BaseModel):
+        start: clock_time
+
+    ran = await run([echo("a", Start.model_json_schema())], [asks("a", start="09:00:00Z")])
+    (answer,) = ran.calls
+    assert not answer.failed and answer.result == "fine"
+    with pytest.raises(TypeError, match="offset-naive and offset-aware"):
+        _ = Start.model_validate({"start": "09:00:00Z"}).start < clock_time(10)
 
 
 # --- Long answers ---------------------------------------------------------------------------

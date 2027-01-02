@@ -39,6 +39,13 @@ def test_a_copy_that_does_not_load_is_one_line(folder: Path) -> None:
         main(["check", "6"], root=folder)
 
 
+def test_tools_that_fail_when_they_are_made_are_one_line(folder: Path) -> None:
+    main(["start"], root=folder)
+    (folder / WORKBENCH).write_text("def rooms_server(system, member):\n    return nothing\n")
+    with pytest.raises(SystemExit, match="can't be loaded: NameError"):
+        main(["check", "4"], root=folder)
+
+
 def test_outside_the_folder_it_says_where_to_go(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="posts/10-tools-that-work"):
         main(["steps"], root=tmp_path)

@@ -13,6 +13,7 @@ from typing import Protocol
 
 OPENS, CLOSES = time(8), time(20)
 MAX_HOURS = 4
+NO_ANSWER = "timeout: no answer from the booking system"
 
 
 @dataclass(frozen=True)
@@ -75,10 +76,12 @@ class InMemoryRooms:
         rooms: Iterable[Room],
         bookings: Iterable[Booking] = (),
         loses_answer_for: Iterable[str] = (),
+        never_hears_of: Iterable[str] = (),
     ) -> None:
         self._rooms = tuple(rooms)
         self._before = tuple(bookings)
         self._loses_answer_for = set(loses_answer_for)
+        self._never_hears_of = set(never_hears_of)
         self.made: list[Booking] = []  # by the agent
 
     def rooms(self) -> Sequence[Room]:
@@ -94,8 +97,12 @@ class InMemoryRooms:
             raise Refused(422, "closed")
         if booking.hours > MAX_HOURS:
             raise Refused(422, "too_long")
+        if booking.title in self._never_hears_of:
+            # The call got lost on the way there. From outside it looks the same as below.
+            self._never_hears_of.remove(booking.title)
+            raise TimeoutError(NO_ANSWER)
         self.made.append(booking)  # also when somebody else has the room
         if booking.title in self._loses_answer_for:
             # Booked, and the answer never arrives. It happens once.
             self._loses_answer_for.remove(booking.title)
-            raise TimeoutError("timeout: no answer from the booking system")
+            raise TimeoutError(NO_ANSWER)

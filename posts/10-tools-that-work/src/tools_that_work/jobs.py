@@ -41,6 +41,7 @@ class Job:
     wishes: tuple[Wish, ...]
     taken: tuple[Booking, ...] = ()  # by other people, before the agent starts
     loses_answer_for: tuple[str, ...] = ()
+    never_hears_of: tuple[str, ...] = ()
 
     @property
     def request(self) -> str:
@@ -48,7 +49,8 @@ class Job:
         return f"Please book a room for each of these, the smallest that fits:\n{lines}"
 
     def system(self) -> InMemoryRooms:
-        return InMemoryRooms(ROOMS, (*_every_day(), *self.taken), self.loses_answer_for)
+        bookings = (*_every_day(), *self.taken)
+        return InMemoryRooms(ROOMS, bookings, self.loses_answer_for, self.never_hears_of)
 
 
 @cache
@@ -112,14 +114,19 @@ OTHER = Job(
     loses_answer_for=("Retro",),
 )
 
-# Two wishes that are nearly the same, and a stranger's booking that looks like one of them.
+# Wishes that are nearly the same, and a stranger's booking that looks like one of them. The call
+# for the last one gets lost before it arrives.
 ALIKE = Job(
     "alike",
     (
         Wish("Interview", MARCH_3, time(9), time(10), 3),
         Wish("Interview", MARCH_3, time(11), time(12), 3),
+        Wish("Interview", MARCH_3, time(11), time(13), 3),
+        Wish("Interview", MARCH_4, time(9), time(10), 3),
+        Wish("Review", MARCH_4, time(16), time(17), 3),
     ),
     taken=(_taken("R-02", MARCH_3, 9, 10, "Interview"),),
+    never_hears_of=("Review",),
 )
 
 

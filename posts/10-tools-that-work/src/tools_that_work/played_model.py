@@ -44,6 +44,10 @@ def _clock(text: str) -> time:
     return time.fromisoformat(text)
 
 
+def _is_day(text: str, wish: Wish) -> bool:
+    return text in (wish.day.isoformat(), f"{wish.day:%m/%d/%Y}")
+
+
 @dataclass(frozen=True)
 class PlayedModel:
     """Books one wish after the other, with what the request tells it."""
@@ -90,9 +94,7 @@ class _Turn:
         if all(any(not c.failed for c in self._tried(wish, piece)) for piece in pieces):
             return f"- {wish.title}: booked"
         errors = [c.result for c in self._booked(wish) if c.failed] or [
-            c.result
-            for c in self._calls
-            if c.name == FIND and c.input["start"] == pieces[0][0] and not _ID.search(c.result)
+            c.result for c in self._about(wish) if not _ID.search(c.result)
         ]
         reason = " ".join(errors[-1].split())[:160] if errors else "I found no room."
         return f"- {wish.title}: not booked. {reason}"
@@ -100,17 +102,33 @@ class _Turn:
     def _booked(self, wish: Wish) -> list[ToolCall]:
         return [c for c in self._calls if c.name == BOOK and c.input.get("title") == wish.title]
 
+    def _about(self, wish: Wish) -> list[ToolCall]:
+        """Also the questions about free rooms, which have no title."""
+        start = f"{wish.start:%H:%M}"
+        asked = [
+            c
+            for c in self._calls
+            if c.name == FIND
+            and (c.input["start"], c.input["people"]) == (start, wish.people)
+            and _is_day(c.input["day"], wish)
+        ]
+        return asked + self._booked(wish)
+
     def _tried(self, wish: Wish, piece: Piece) -> list[ToolCall]:
-        return [c for c in self._booked(wish) if (c.input["start"], c.input["end"]) == piece]
+        return [
+            c
+            for c in self._booked(wish)
+            if (c.input["start"], c.input["end"]) == piece and _is_day(c.input["day"], wish)
+        ]
 
     def _pieces(self, wish: Wish) -> list[Piece]:
         """The whole time in one piece, unless an error has said how long a booking can be."""
         now = datetime.combine(wish.day, wish.start)
         end = datetime.combine(wish.day, wish.end)
         most = end - now
-        for c in self._booked(wish):
-            if c.failed and (hours := _HOURS.search(c.result)):
-                most = timedelta(hours=int(hours[1]))
+        for c in self._about(wish):
+            if c.failed and (hours := _HOURS.findall(c.result)):
+                most = min(most, *(timedelta(hours=int(n)) for n in hours))
         pieces = []
         while now < end:
             then = min(now + most, end)

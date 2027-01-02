@@ -8,6 +8,7 @@ import pytest
 
 from tools_that_work.jobs import EASY
 from tools_that_work.lab import Played
+from tools_that_work.what_was_sent import ToolCall
 
 
 def expect(is_true: bool, message: str) -> None:
@@ -19,9 +20,12 @@ def listed(items: Iterable[object]) -> str:
     return ", ".join(map(str, items)) or "none"
 
 
-def last_error(played: Played) -> str:
+def last_error(played: Played, title: str | None = None) -> str:
+    """What the model read last, about one wish or about any."""
     errors = [
-        f"{c.name} said: {' '.join(c.result.split())[:200]}" for c in played.calls if c.failed
+        f"{c.name} said: {' '.join(c.result.split())[:200]}"
+        for c in played.calls
+        if c.failed and (title is None or c.input.get("title") == title)
     ]
     return f" The last error: {errors[-1]}" if errors else ""
 
@@ -47,3 +51,9 @@ def expect_easy_still_works(played: Played) -> None:
         f"Even the easy job goes wrong now: {listed(played.problems.values())}."
         f"{last_error(played)}",
     )
+
+
+def result_of(calls: list[ToolCall]) -> ToolCall:
+    """The last answer of tools that were called directly."""
+    expect(bool(calls), "The tools couldn't be called. Does `uv run lesson run` still work?")
+    return calls[-1]

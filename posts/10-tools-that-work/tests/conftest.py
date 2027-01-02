@@ -7,7 +7,7 @@ your ``workbench/tools.py``. On its own, ``pytest`` plays the finished answer.
 from __future__ import annotations
 
 from collections.abc import Callable
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +16,13 @@ import pytest
 
 from tools_that_work.agent import MakeServer
 from tools_that_work.jobs import Job
-from tools_that_work.lab import Played, play
+from tools_that_work.lab import Played, ask, play
 from tools_that_work.load import LAST_STEP, answer, load_tools
+from tools_that_work.rooms import InMemoryRooms
+from tools_that_work.what_was_sent import ToolCall
 
 PlayJob = Callable[..., Played]
+AskTools = Callable[..., list[ToolCall]]
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -55,3 +58,15 @@ def play_job(make_server: MakeServer) -> PlayJob:
         return played(job.name, frozenset(variant))
 
     return play_it
+
+
+@pytest.fixture(scope="session")
+def ask_tools(make_server: MakeServer) -> AskTools:
+    """Calls the chosen tools directly, one after the other, without the played model."""
+
+    def ask_them(
+        *calls: tuple[str, dict[str, Any]], system: InMemoryRooms | None = None
+    ) -> list[ToolCall]:
+        return anyio.run(partial(ask, make_server, *calls, system=system))
+
+    return ask_them

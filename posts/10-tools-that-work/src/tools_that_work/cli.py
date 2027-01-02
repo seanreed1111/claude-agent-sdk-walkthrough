@@ -15,7 +15,7 @@ from pathlib import Path
 import anyio
 
 from tools_that_work.agent import MakeServer
-from tools_that_work.jobs import EASY, MAIN, OTHER
+from tools_that_work.jobs import EASY, MAIN, MEMBER, OTHER
 from tools_that_work.lab import Played, play
 from tools_that_work.load import LAST_STEP, answer, load_tools
 
@@ -83,6 +83,8 @@ async def show_tools(make_server: MakeServer) -> None:
     played = await play(make_server, EASY)
     for name, seen in played.tools.items():
         print(f"{name}: {seen['description']}")
+        if docstring := seen["input_schema"].get("description"):
+            print(f"  the docstring of your inputs: {docstring}")
         needed = seen["input_schema"].get("required", [])
         for key, about in seen["input_schema"].get("properties", {}).items():
             optional = "" if key in needed else " (optional)"
@@ -108,7 +110,7 @@ def check(step: int, tools: Path, root: Path) -> int:
     if importlib.util.find_spec("pytest") is None:
         raise SystemExit("The checks need pytest. Run `uv sync` in this folder first.")
     try:
-        load_tools(tools)
+        load_tools(tools)(EASY.system(), MEMBER)
     except Exception as exc:
         raise SystemExit(f"{WORKBENCH} can't be loaded: {type(exc).__name__}: {exc}") from exc
     checks = [

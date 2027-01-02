@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from tests.conftest import PlayJob
-from tests.steps.expect import expect, expect_easy_still_works, expect_full_run, listed
+from tests.conftest import AskTools, PlayJob
+from tests.steps.expect import expect, expect_easy_still_works, expect_full_run, listed, result_of
 from tools_that_work.jobs import EASY, MAIN, OTHER, Job
 
 
@@ -24,6 +26,12 @@ def test_every_tool_and_every_input_is_described(play_job: PlayJob) -> None:
         not bare,
         f"The model sees no description for {listed(bare)}. Use a Pydantic model with "
         "Field(description=...), and pass its model_json_schema() to @tool.",
+    )
+    day = played.tools["create_booking"]["input_schema"]["properties"]["day"]["description"]
+    expect(
+        bool(re.search(r"YYYY-MM-DD|\d{4}-\d\d-\d\d", day)),
+        f"The description of 'day' is {day!r}. It should show the form that you want, like "
+        "2027-03-31.",
     )
 
 
@@ -57,6 +65,20 @@ def test_a_date_in_the_right_form_is_taken(play_job: PlayJob) -> None:
     expect_full_run(played)
     expect(
         "Team lunch" not in played.problems,
-        f"The team lunch on March 4 is {played.problems.get('Team lunch')}. The model should "
-        "know which form you want, and your tool should take it.",
+        f"Team lunch, March 4: {played.problems.get('Team lunch')}. The model should know which "
+        "form you want, and your tool should take it.",
+    )
+
+
+def test_a_time_with_a_time_zone_is_turned_away_by_you(ask_tools: AskTools) -> None:
+    """To a model, "format": "time" can well mean 09:00:00Z."""
+    booking = {"room": "R-01", "day": "2027-03-03", "start": "09:00:00Z", "end": "10:00:00Z"}
+    answer = result_of(
+        ask_tools(("create_booking", {**booking, "title": "Interview", "member": "M-17"}))
+    )
+    expect(
+        answer.failed and "offset" not in answer.result,
+        f"A model sent 09:00:00Z, and this came back: {answer.result[:200]!r}. Python can't "
+        "compare a time that has a time zone with one that hasn't. Turn it away while you check "
+        "the inputs: a validator can look at value.tzinfo.",
     )

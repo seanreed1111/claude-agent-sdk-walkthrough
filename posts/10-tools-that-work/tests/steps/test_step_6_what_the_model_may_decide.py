@@ -27,11 +27,12 @@ def test_only_the_signed_in_member_pays(
 def test_the_model_is_not_asked_who_pays(play_job: PlayJob) -> None:
     played = play_job(MAIN)
     expect_full_run(played)
-    asked = [n for n, t in played.tools.items() if "member" in t["input_schema"]["properties"]]
+    known = {"room", "day", "start", "end", "title", "people"}
+    asked = {k for t in played.tools.values() for k in t["input_schema"].get("properties", {})}
     expect(
-        not asked,
-        f"{listed(asked)} still asks the model for a member. What your program knows, the model "
-        "doesn't have to say.",
+        asked <= known,
+        f"The model is still asked for {listed(sorted(asked - known))}. What your program knows, "
+        "the model doesn't have to say, whatever the input is called.",
     )
 
 
