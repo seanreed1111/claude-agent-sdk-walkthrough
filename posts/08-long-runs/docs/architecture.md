@@ -101,19 +101,19 @@ Limits of this design:
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set to 100,000, the smallest value that the CLI accepts. The lab sets it last, so an agent's own options can't move the moment away.
 - The run gets the job's number of turns (150 unless the job says otherwise) and no budget. The CLI puts a price on the made-up tokens, and a budget would end a free run for money that nobody spends.
 
-`play` (`src/long_runs/lab.py::180`) runs one job and returns `Played` (`src/long_runs/lab.py::156`): the report, the drive and every request. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
+`play` (`src/long_runs/lab.py::187`) runs one job and returns `Played` (`src/long_runs/lab.py::163`): the report, the drive and every request. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
 
-`WatchedDrive` (`src/long_runs/lab.py::128`) is where the person's messages come from. It calls the lab after each decision, from inside the tool call. So the message is in the very next request, on every run. Sent from the message loop, it would arrive sometimes earlier and sometimes later.
+`WatchedDrive` (`src/long_runs/lab.py::135`) is where the person's messages come from. It calls the lab after each decision, from inside the tool call. So the message is in the very next request, on every run. Sent from the message loop, it would arrive sometimes earlier and sometimes later.
 
 `ScriptedApi` (`src/long_runs/scripted_api.py::90`) reports input tokens that follow the size of the request, at four characters per token. Claude Code goes by that number. The stand-ins in posts 1 to 7 report a fixed one, so nothing ever fills up there.
 
 ## 6. The played model
 
-`PlayedModel` (`src/long_runs/played_model.py::56`) is a frozen dataclass without any memory. `reply` (`src/long_runs/played_model.py::63`) works out the next step from the request alone:
+`PlayedModel` (`src/long_runs/played_model.py::57`) is a frozen dataclass without any memory. `reply` (`src/long_runs/played_model.py::64`) works out the next step from the request alone:
 
-1. Is this a request for a summary? Then write one (`src/long_runs/played_model.py::126`).
-2. Is there a folder that was inspected and not decided? Decide (`src/long_runs/played_model.py::102`). After a call that was cut off, it lists the folders again first. It keeps a folder if it can read a rule for its project anywhere in the request.
-3. Otherwise inspect the first folder that nothing calls done. `dealt_with` (`src/long_runs/played_model.py::41`) reads that out of free text: a line with a word like decided, deleted, kept or done counts, and so do the lines below it. A line that says what is left doesn't.
+1. Is this a request for a summary? Then write one (`src/long_runs/played_model.py::130`).
+2. Is there a folder that was inspected and not decided? Decide (`src/long_runs/played_model.py::106`). After a call that was cut off, it lists the folders again first. It keeps a folder if it can read a rule for its project anywhere in the request.
+3. Otherwise inspect the first folder that nothing calls done. `dealt_with` (`src/long_runs/played_model.py::42`) reads that out of free text: a line with a word like decided, deleted, kept or done counts, and so do the lines below it. A line that says what is left doesn't.
 4. Nothing left: give the final answer, with the questions that are still in the request.
 
 Two switches change its character. `breaks_rules` ignores every rule. `summary_keeps_rules` is the good day. By default the summary leaves out rules and progress, which breaks what Claude Code asks for. It's the worst case on purpose, and the lesson says so.
@@ -169,11 +169,11 @@ flowchart LR
 
 - `resume_only.py` is step 6 with the SDK's `resume`, and wrong on purpose (`src/long_runs/further/resume_only.py::18`). `_said` and `_protected` are empty in the new process.
 - `pick_up_from_a_record.py` keeps both in a `JobRecord` (`src/long_runs/job_record.py::16`), a protocol with one implementation, `SqliteJobRecord` (`src/long_runs/job_record.py::35`). `run` (`src/long_runs/further/pick_up_from_a_record.py::105`) starts a job or goes on with it, whichever the record calls for. `_what_is_known` (`src/long_runs/further/pick_up_from_a_record.py::88`) is the one text that both moments need: after a compaction it goes through the hook, after a restart into the prompt, because our `SessionStart` hook doesn't run on a resume.
-- `more_than_a_hook_can_add.py` also deals with size. `words` (`src/long_runs/further/more_than_a_hook_can_add.py::67`) shortens long messages and raises when that isn't enough. `_knows_the_words` is switched off before a summary (`src/long_runs/further/more_than_a_hook_can_add.py::135`) and on again once the words are back (`src/long_runs/further/more_than_a_hook_can_add.py::146`). In between, the guard refuses every delete and the report lists them in `kept_in_doubt` (`src/long_runs/further/more_than_a_hook_can_add.py::114`).
+- `more_than_a_hook_can_add.py` also deals with size. `words` (`src/long_runs/further/more_than_a_hook_can_add.py::72`) shortens long messages and raises when that isn't enough. `_knows_the_words` is switched off before a summary (`src/long_runs/further/more_than_a_hook_can_add.py::140`) and on again once the words are back (`src/long_runs/further/more_than_a_hook_can_add.py::151`). In between, the guard refuses every delete and the report lists them in `kept_in_doubt` (`src/long_runs/further/more_than_a_hook_can_add.py::119`).
 
-If the old session can't be found, both start a new one with the same text. That happens on another machine, and also after a crash in the first moments of a run, because Claude Code writes its file slightly later than it works.
+If the old session can't be found, both start a new one with the same text. That happens on another machine, and also after a crash in the first moments of a run, because Claude Code writes its file slightly later than it works. For the same reason, the last steps can be missing from a session that is there. `pick_up_from_a_record.py` names every decided folder in its first message, so that does no harm. `more_than_a_hook_can_add.py` names none, so its first message tells the model to call `list_folders` before anything else. Without that, the model would go by an old list.
 
-`play(..., dies_after=5)` kills the CLI with `SIGKILL` from inside the fifth decision (`src/long_runs/lab.py::109`), after the drive has made it and before the call answers. Then it throws the agent away and makes a new one. The Python process itself goes on, so this shows what a fresh object knows, not what a crash does to SQLite.
+`play(..., dies_after=5)` kills the CLI with `SIGKILL` from inside the fifth decision (`src/long_runs/lab.py::109`), after the drive has made it and before the call answers. Then it throws the agent away and makes a new one. The Python process itself goes on, so this shows what a fresh object knows, not what a crash does to SQLite. `loses_lines` also cuts the end off the saved conversation (`src/long_runs/lab.py::114`), which a real crash does only now and then.
 
 `SqliteJobRecord` opens the file for each call and blocks the event loop while it writes. For a few short rows that's fine. It has no lock against two processes that pick up the same job.
 

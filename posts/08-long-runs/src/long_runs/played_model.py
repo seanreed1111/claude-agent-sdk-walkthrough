@@ -21,6 +21,7 @@ from long_runs.what_was_sent import (
     INTERRUPTED,
     ToolCall,
     asks_for_summary,
+    calls_since,
     summary_instructions,
     texts,
     tool_calls,
@@ -70,6 +71,9 @@ class PlayedModel:
         calls = tool_calls(request)
         if calls and INTERRUPTED in calls[-1].result:
             return [call(LIST)]  # the CLI says: check whether it took effect
+        since = calls_since(request, "call list_folders first")
+        if since is not None and LIST not in since:
+            return [call(LIST)]
         in_hand = self._in_hand(request, calls)
         if in_hand is not None:
             return [self._decide(in_hand, int(goal[1]), told, calls)]

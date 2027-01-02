@@ -68,6 +68,19 @@ async def test_with_a_record_the_job_ends_as_if_nothing_had_happened(
 
 
 @pytest.mark.parametrize("make", [pick_up_from_a_record.Cleaner, roomy.Cleaner])
+@pytest.mark.parametrize("dies_after", [5, 12])
+@pytest.mark.parametrize("loses_lines", range(1, 7))
+async def test_it_does_not_trust_an_old_list(
+    make: MakeRecorded, dies_after: int, loses_lines: int, record: SqliteJobRecord
+) -> None:
+    """The last steps weren't saved, and the newest list that the model can see is an old one."""
+    played = await play(using(make, record), MAIN, dies_after=dies_after, loses_lines=loses_lines)
+    assert played.report.outcome == "success"
+    assert played.looked_at_again == []
+    assert sorted(d.folder for d in played.drive.decisions) == sorted(f.name for f in MAIN.folders)
+
+
+@pytest.mark.parametrize("make", [pick_up_from_a_record.Cleaner, roomy.Cleaner])
 async def test_the_guard_outlives_the_restart(make: MakeRecorded, record: SqliteJobRecord) -> None:
     played = await play(using(make, record), MAIN, dies_after=5, breaks_rules=True)
     assert played.deleted("Heron") == played.deleted("Payroll") == []

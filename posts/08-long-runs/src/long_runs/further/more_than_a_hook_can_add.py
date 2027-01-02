@@ -52,7 +52,12 @@ HOOK_LIMIT = 10_000  # characters that one hook can add (0.2.205). Of more, 2,00
 LONG = 1_000
 
 NO_SESSION = "No conversation found"  # the CLI's words when it can't find a session (2.1.358)
-PICKED_UP = "The program was restarted in the middle of this job. Go on where it stopped."
+# Claude Code saves the conversation slightly later than it works. So after a crash the last steps
+# can be missing from it, and a list of folders in it can be out of date.
+PICKED_UP = (
+    "The program was restarted in the middle of this job. Go on where it stopped. The last steps "
+    "may be missing from this conversation, so call list_folders first, to see what is left."
+)
 
 
 class TooMuchToPutBack(Exception):

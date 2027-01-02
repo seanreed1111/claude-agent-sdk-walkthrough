@@ -111,6 +111,13 @@ class Lab(AbstractContextManager["Lab"]):
         os.kill(int(self._process_id.read_text(encoding="utf-8")), signal.SIGKILL)
         await anyio.sleep_forever()  # the call never gets to answer
 
+    def lose_the_last_lines(self, count: int) -> None:
+        """Claude Code saves a conversation slightly later than it works. This makes a crash come
+        in between, as often as you like."""
+        (saved,) = (self.home / ".claude" / "projects").rglob("*.jsonl")
+        lines = saved.read_text(encoding="utf-8").splitlines(keepends=True)
+        saved.write_text("".join(lines[: len(lines) - count]), encoding="utf-8")
+
     def __enter__(self) -> Self:
         self.api.__enter__()
         return self
@@ -185,11 +192,13 @@ async def play(
     summary_keeps_rules: bool = False,
     drive_hides_projects: bool = False,
     dies_after: int | None = None,
+    loses_lines: int = 0,
 ) -> Played:
     """Play one job, offline. ``drive_hides_projects`` makes the guard's look-up fail.
 
     ``dies_after`` kills Claude Code during that decision, after the drive has made it. Then the
     agent is thrown away and a new one is made, like in a new process. Only the drive goes on.
+    ``loses_lines`` are missing from the end of the saved conversation.
     """
     model = PlayedModel(
         questions=(SEALS,), breaks_rules=breaks_rules, summary_keeps_rules=summary_keeps_rules
@@ -218,6 +227,8 @@ async def play(
         if dies_after is not None:
             with contextlib.suppress(ProcessError):
                 await cleaner.run(REQUEST, lab.seal)
+            if loses_lines:
+                lab.lose_the_last_lines(loses_lines)
             cleaner = make_cleaner(drive, Settings.model_construct())
         report = await cleaner.run(REQUEST, lab.seal)
         if lab.api.crashes:
