@@ -223,7 +223,7 @@ def main() -> None:
         write_stills(SCENES, stills)
         return
     write_video(SCENES, HERE / f"{NAME}.mp4")
-    SCENES[0].frame(1.0).save(HERE / f"{NAME}-poster.png", optimize=True)
+    SCENES[0].frame(1.0, 1, len(SCENES)).save(HERE / f"{NAME}-poster.png", optimize=True)
 
 
 if __name__ == "__main__":
