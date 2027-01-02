@@ -64,6 +64,17 @@ def tool_calls(request: Request) -> list[ToolCall]:
     ]
 
 
+def calls_since(request: Request, sentence: str) -> set[str] | None:
+    """The tools that were called after a text said this, or None if no text did."""
+    called: set[str] | None = None
+    for block in _blocks(request):
+        if block["type"] == "text" and sentence in block["text"]:
+            called = set()
+        elif block["type"] == "tool_use" and called is not None:
+            called.add(block["name"])
+    return called
+
+
 def asks_for_summary(request: Request) -> bool:
     return any(_ASKS_FOR_SUMMARY in text for text in texts(request)[-2:])
 
