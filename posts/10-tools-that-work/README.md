@@ -8,7 +8,7 @@ An AI agent acts through tools: small functions that look something up, book som
 
 This folder makes that happen every time, on your own machine and for free, so that you can see the damage, repair it, and prove that the repair holds. What you learn is how to look at your own tools the way the AI sees them, which mistakes better words prevent, and which ones only code can rule out.
 
-It is a lesson in the series, and there's no blog post for it yet. The [repository's README](../../README.md) lists the others.
+The blog post [Tools the model uses well](https://seanreed1111.github.io/blog/claude-agent-sdk-tools-the-model-uses-well/) shows the finished code and goes two steps further. The [repository's README](../../README.md) lists the other posts.
 
 ## Tech stack at a glance
 
@@ -64,6 +64,7 @@ uv run lesson tools      # what the model is told about your tools
 uv run lesson check 1    # is step 1 done?
 uv run lesson answer 1   # what step 1 changes in the finished code
 uv run lesson steps      # all finished steps, side by side
+uv run lesson further many-tools    # what the post adds: fifty tools, or slow-tools
 ```
 
 The agent, `src/tools_that_work/agent.py`, is written to work with the real API too. That costs money, and hasn't been tried yet. Its settings use the `TOOLS_THAT_WORK_` prefix:

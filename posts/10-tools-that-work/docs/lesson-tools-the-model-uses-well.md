@@ -580,9 +580,9 @@ This part names four things that the six steps leave open. Each has a test in [`
 
 **Several calls at once.** A model can ask for three things in one go. Claude Code runs them one after the other, unless you say that a tool only reads: `@tool(..., annotations=ToolAnnotations(readOnlyHint=True))`. Then they run side by side. It's a promise of yours that nobody checks, so never give it to `create_booking`.
 
-**Slow tools.** The setting `MCP_TOOL_TIMEOUT`, in milliseconds, goes into `ClaudeAgentOptions(env=...)`. When the time is up, the model reads "timed out", and your function is cancelled where it stands. What it has sent to another system by then isn't undone, so you're back at step 5.
+**Slow tools.** The setting `MCP_TOOL_TIMEOUT`, in milliseconds, goes into `ClaudeAgentOptions(env=...)`. When the time is up, the model reads "timed out", and your function is cancelled where it stands. What it has sent to another system by then isn't undone, so you're back at step 5. `uv run lesson further slow-tools` plays both, and [`further/step_8.py`](../src/tools_that_work/further/step_8.py) has the repaired tools: the blocking client in a thread, a limit of their own, and a booking that is sent once, even if its answer is late.
 
-**Many tools.** This agent has `tools=[]`, so the model gets your definitions in full. `tools=["Bash", "Read"]` changes nothing about that. Add `ToolSearch` to the list, or leave `tools` out and get all built-in tools, and yours are held back: the model sees their names, and has to look up the rest before it can call one. Then the name has to say what the tool is for.
+**Many tools.** This agent has `tools=[]`, so the model gets your definitions in full. `tools=["Bash", "Read"]` changes nothing about that. Add `ToolSearch` to the list, or leave `tools` out and get all built-in tools, and yours are held back: the model sees their names, and has to look up the rest before it can call one. Then the name has to say what the tool is for. `uv run lesson further many-tools` plays an agent with fifty tools that says it has none for the job, and [`further/step_7.py`](../src/tools_that_work/further/step_7.py) has the options that help.
 
 **An answer that has to be long.** `ToolAnnotations(maxResultSizeChars=200_000)` lets a contract or a log through in one piece. Use it for the one tool that needs it.
 
