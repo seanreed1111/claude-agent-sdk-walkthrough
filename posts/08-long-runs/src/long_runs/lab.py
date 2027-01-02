@@ -107,14 +107,25 @@ class Lab(AbstractContextManager["Lab"]):
         )
 
     async def kill_claude_code(self) -> None:
-        """What a crash or a deploy does to a run: no goodbye, in the middle of a tool call."""
+        """What a crash or a deploy does to a run: no goodbye, in the middle of a tool call.
+
+        It waits until that call is saved. So what the conversation has lost is up to
+        ``lose_the_last_lines``, and not to how busy the machine is.
+        """
+        call = f"toolu_{len(self.api.requests)}_"
+        with anyio.fail_after(10):
+            while not any(call in file.read_text(encoding="utf-8") for file in self._saved()):  # noqa: ASYNC110 - another program writes the file
+                await anyio.sleep(0.02)
         os.kill(int(self._process_id.read_text(encoding="utf-8")), signal.SIGKILL)
         await anyio.sleep_forever()  # the call never gets to answer
+
+    def _saved(self) -> list[Path]:
+        return list((self.home / ".claude" / "projects").rglob("*.jsonl"))
 
     def lose_the_last_lines(self, count: int) -> None:
         """Claude Code saves a conversation slightly later than it works. This makes a crash come
         in between, as often as you like."""
-        (saved,) = (self.home / ".claude" / "projects").rglob("*.jsonl")
+        (saved,) = self._saved()
         lines = saved.read_text(encoding="utf-8").splitlines(keepends=True)
         saved.write_text("".join(lines[: len(lines) - count]), encoding="utf-8")
 

@@ -64,17 +64,26 @@ async def test_a_crash_becomes_a_lost_report() -> None:
 
 
 class CountingRunner:
-    """Records how many runs are open at once, and the budget each one was given."""
+    """Records how many runs are open at once, and the budget each one was given.
+
+    The runs end two by two. So how much is spent when the next one starts doesn't depend on time.
+    """
 
     def __init__(self) -> None:
         self.open = self.most = 0
         self.budgets: list[float | None] = []
+        self._pair = anyio.Event()
 
     async def run(self, prompt: str, options: ClaudeAgentOptions) -> AsyncIterator[Message]:
         self.budgets.append(options.max_budget_usd)
         self.open += 1
         self.most = max(self.most, self.open)
-        await anyio.sleep(0.01)
+        pair = self._pair
+        if self.open == 2:
+            self._pair = anyio.Event()
+            pair.set()
+        with anyio.fail_after(10):
+            await pair.wait()
         self.open -= 1
         yield ResultMessage(
             subtype="error_max_turns",

@@ -101,9 +101,9 @@ Limits of this design:
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set to 100,000, the smallest value that the CLI accepts. The lab sets it last, so an agent's own options can't move the moment away.
 - The run gets the job's number of turns (150 unless the job says otherwise) and no budget. The CLI puts a price on the made-up tokens, and a budget would end a free run for money that nobody spends.
 
-`play` (`src/long_runs/lab.py::187`) runs one job and returns `Played` (`src/long_runs/lab.py::163`): the report, the drive and every request. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
+`play` (`src/long_runs/lab.py::198`) runs one job and returns `Played` (`src/long_runs/lab.py::174`): the report, the drive and every request. An exception in the scripted model is raised again here. The CLI alone would end with `success` and an "API Error" text.
 
-`WatchedDrive` (`src/long_runs/lab.py::135`) is where the person's messages come from. It calls the lab after each decision, from inside the tool call. So the message is in the very next request, on every run. Sent from the message loop, it would arrive sometimes earlier and sometimes later.
+`WatchedDrive` (`src/long_runs/lab.py::146`) is where the person's messages come from. It calls the lab after each decision, from inside the tool call. So the message is in the very next request, on every run. Sent from the message loop, it would arrive sometimes earlier and sometimes later.
 
 `ScriptedApi` (`src/long_runs/scripted_api.py::90`) reports input tokens that follow the size of the request, at four characters per token. Claude Code goes by that number. The stand-ins in posts 1 to 7 report a fixed one, so nothing ever fills up there.
 
@@ -173,7 +173,7 @@ flowchart LR
 
 If the old session can't be found, both start a new one with the same text. That happens on another machine, and also after a crash in the first moments of a run, because Claude Code writes its file slightly later than it works. For the same reason, the last steps can be missing from a session that is there. `pick_up_from_a_record.py` names every decided folder in its first message, so that does no harm. `more_than_a_hook_can_add.py` names none, so its first message tells the model to call `list_folders` before anything else. Without that, the model would go by an old list.
 
-`play(..., dies_after=5)` kills the CLI with `SIGKILL` from inside the fifth decision (`src/long_runs/lab.py::109`), after the drive has made it and before the call answers. Then it throws the agent away and makes a new one. The Python process itself goes on, so this shows what a fresh object knows, not what a crash does to SQLite. `loses_lines` also cuts the end off the saved conversation (`src/long_runs/lab.py::114`), which a real crash does only now and then.
+`play(..., dies_after=5)` kills the CLI with `SIGKILL` from inside the fifth decision (`src/long_runs/lab.py::109`), after the drive has made it and before the call answers. Then it throws the agent away and makes a new one. The Python process itself goes on, so this shows what a fresh object knows, not what a crash does to SQLite. `loses_lines` also cuts the end off the saved conversation (`src/long_runs/lab.py::125`), which a real crash does only now and then.
 
 `SqliteJobRecord` opens the file for each call and blocks the event loop while it writes. For a few short rows that's fine. It has no lock against two processes that pick up the same job.
 
