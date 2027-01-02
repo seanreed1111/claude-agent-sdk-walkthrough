@@ -24,6 +24,10 @@ You get an agent that pays invoices, and asks the owner before a large payment. 
 
 ## What you'll learn
 
+[![Watch the explainer for this lesson: 58 seconds, silent, with captions](../../../videos/lesson-11-approvals-that-can-take-days-poster.png)](../../../videos/lesson-11-approvals-that-can-take-days.mp4?raw=true)
+
+*Click the picture to download the explainer: 58 seconds, silent, with captions. In your clone it's [`videos/lesson-11-approvals-that-can-take-days.mp4`](../../../videos/lesson-11-approvals-that-can-take-days.mp4). Everything it says is in the text of this lesson.*
+
 People don't answer like functions do. They're in a meeting, asleep or on a plane. You learn to build an agent that can wait for them, in six steps:
 
 1. Put the call on hold, and let your program end.
