@@ -19,13 +19,16 @@ from tools_that_work.further.lab import (
     ask_for_a_week,
     book_side_by_side,
     book_without_an_answer,
+    call_tools,
     find_tools,
     in_full,
     play_visit,
 )
 from tools_that_work.further.show import LEGEND, edited, in_a_hurry, one_second, without_the_thread
+from tools_that_work.further.slow_rooms import SlowRooms
 from tools_that_work.further.step_7 import with_many_tools
 from tools_that_work.further.step_8 import LAST_LIMIT_MS, PATIENCE, with_a_last_limit
+from tools_that_work.jobs import EASY
 from tools_that_work.load import answer, further, load_tools
 
 ROOT = Path(__file__).parents[1]
@@ -148,12 +151,15 @@ async def test_a_question_that_takes_too_long_says_that_nothing_was_changed(tmp_
 
 
 @pytest.mark.parametrize(
-    ("tools", "times_booked"), [(answer(4), 2), (answer(6), 1)], ids=["step 4", "step 6"]
+    ("tools", "late_by", "times_booked"),
+    [(answer(4), None, 2), (answer(6), None, 1), (answer(6), 2.5, 3)],
+    ids=["step 4, lost", "step 6, lost", "step 6, late"],
 )
-async def test_claude_codes_limit_is_safe_only_if_asking_twice_is(
-    tools: Path, times_booked: int
+async def test_after_claude_codes_limit_the_model_sends_it_again(
+    tools: Path, late_by: float | None, times_booked: int
 ) -> None:
-    ended = await book_without_an_answer(load_tools(tools), change=one_second)
+    """Looking first helps if the booking has arrived. It doesn't if it's still on its way."""
+    ended = await book_without_an_answer(load_tools(tools), change=one_second, late_by=late_by)
     assert "timed out after 1s" in ended.told
     assert ended.times_booked == times_booked
 
@@ -163,11 +169,34 @@ async def test_without_a_limit_the_run_waits_and_nobody_is_told() -> None:
     assert (ended.was_stopped, ended.told, ended.times_booked) == (True, "", 1)
 
 
-async def test_with_its_own_limit_the_tool_says_what_to_do_next(tmp_path: Path) -> None:
-    ended = await book_without_an_answer(load_tools(in_a_hurry(tmp_path)))
+@pytest.mark.parametrize("late_by", [None, 2.5, 6.0])
+async def test_with_its_own_limit_a_booking_is_sent_once_however_late_it_is(
+    tmp_path: Path, late_by: float | None
+) -> None:
+    ended = await book_without_an_answer(load_tools(in_a_hurry(tmp_path)), late_by=late_by)
     assert not ended.was_stopped
-    assert "it may be booked or not" in ended.told
+    assert "I'm still waiting" in ended.told
     assert ended.times_booked == 1
+
+
+async def test_a_booking_that_is_refused_late_says_why(tmp_path: Path) -> None:
+    """The second call waits for the first one, and gets its answer."""
+    system = SlowRooms(EASY.system(), books_after=1.5)
+    given = {"room": "R-99", "day": "2027-03-03", "start": "09:00", "end": "10:00", "title": "X"}
+    tools = load_tools(in_a_hurry(tmp_path))
+    first, second = await call_tools(tools, system, [("create_booking", given)] * 2)
+    assert "I'm still waiting" in first.result
+    assert second.failed and "There is no such room" in second.result
+
+
+async def test_a_question_that_is_too_slow_sends_no_booking(tmp_path: Path) -> None:
+    system = SlowRooms(EASY.system(), seconds=1.5)
+    given = {"room": "R-01", "day": "2027-03-03", "start": "09:00", "end": "10:00", "title": "X"}
+    (asked,) = await call_tools(
+        load_tools(in_a_hurry(tmp_path)), system, [("create_booking", given)]
+    )
+    assert asked.failed and "Nothing was changed" in asked.result
+    assert system.behind.made == []
 
 
 async def test_the_last_limit_is_longer_than_the_tools_own() -> None:
@@ -196,4 +225,5 @@ def test_the_command_shows_both(capsys: pytest.CaptureFixture[str]) -> None:
     assert "searched, the vendor's names" in printed
     assert "a parking space, lunch, a locker" in printed
     assert "step 8, marked and in a thread 5" in printed
-    assert "step 4, MCP_TOOL_TIMEOUT 2" in printed
+    assert "step 6, Claude Code's limit 1 3" in printed
+    assert "step 8, its own limit 1 1" in printed

@@ -340,6 +340,38 @@ async def test_a_function_that_blocks_holds_up_the_others() -> None:
     assert most == 1
 
 
+async def test_a_function_that_blocks_cannot_be_stopped_by_the_limit() -> None:
+    """The limit is over after a second. The whole program stands still until the function ends."""
+
+    @tool("a", "Wait.", {})
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        time.sleep(3)  # noqa: ASYNC251 - like a client that was written before async
+        return text("fine")
+
+    began = time.monotonic()
+    ran = await run([a], [asks("a")], env={"MCP_TOOL_TIMEOUT": "1000"})
+    assert time.monotonic() - began >= 3
+    assert "timed out after 1s" in ran.calls[0].result
+
+
+async def test_in_a_name_part_of_a_word_is_enough_and_in_a_description_it_is_not() -> None:
+    @tool("order_posters", "For the walls.", {})
+    async def order_posters(_: dict[str, Any]) -> dict[str, Any]:
+        return text("fine")
+
+    @tool("print_job", "Prints banners and flyers.", {})
+    async def print_job(_: dict[str, Any]) -> dict[str, Any]:
+        return text("fine")
+
+    words = ("poster", "banner", "banners")
+    look = [[call("ToolSearch", query=word)] for word in words]
+    ran = await run([order_posters, print_job], *look, tools=["ToolSearch"])
+    found = [str(request["messages"][-1]) for request in ran.requests[1:]]
+    assert "order_posters" in found[0]
+    assert "No matching" in found[1]
+    assert "print_job" in found[2]
+
+
 async def test_the_number_of_calls_side_by_side_can_be_limited() -> None:
     busy, most = 0, 0
 

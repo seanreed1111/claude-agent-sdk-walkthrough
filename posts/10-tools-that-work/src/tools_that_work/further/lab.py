@@ -136,6 +136,11 @@ class Visit:
         names = [line for line in lines if line.startswith("mcp__")]
         return len(json.dumps(shown)) + len("\n".join(names))
 
+    @property
+    def sent_in_all(self) -> int:
+        """Characters of tool definitions in all requests together."""
+        return sum(len(json.dumps(list(in_full(request).values()))) for request in self.requests)
+
 
 async def _run(
     options: ClaudeAgentOptions, model: ScriptedModel, request: str
@@ -253,19 +258,29 @@ class _TimesTheCalls:
         return reply
 
 
+async def call_tools(
+    make_server: MakeServer, system: SlowRooms, calls: Sequence[tuple[str, dict[str, Any]]]
+) -> list[ToolCall]:
+    """Makes these calls in one reply, and returns what a model would have read."""
+    options = agent_options(make_server(system, MEMBER), MEMBER, Settings.model_construct())
+    model = _AllAtOnce([call(SERVER + name, **given) for name, given in calls])
+    _, requests = await _run(options, model, "go")
+    return tool_calls(requests[-1])
+
+
 async def book_side_by_side(make_server: MakeServer, titles: Sequence[str]) -> int:
     """Asks for the same room and time under each title, in one reply. Returns how many got it."""
     system = SlowRooms(EASY.system(), seconds=0.2)
-    options = agent_options(make_server(system, MEMBER), MEMBER, Settings.model_construct())
     given = {"room": "R-07", "day": WEEK[0], "start": "09:00", "end": "10:00"}
-    asks = [call(f"{SERVER}create_booking", title=title, **given) for title in titles]
-    await _run(options, _AllAtOnce(asks), "go")
+    await call_tools(
+        make_server, system, [("create_booking", {**given, "title": title}) for title in titles]
+    )
     return len(system.behind.made)
 
 
 @dataclass(frozen=True)
 class Hanging:
-    """A booking that is made, and whose answer never comes."""
+    """A booking that is made, and whose answer is late or never comes."""
 
     was_stopped: bool  # by the lab, because nothing happened any more
     told: str  # what the model read about the first call
@@ -273,14 +288,22 @@ class Hanging:
 
 
 async def book_without_an_answer(
-    make_server: MakeServer, *, change: Change | None = None, stop_after: float = 30.0
+    make_server: MakeServer,
+    *,
+    late_by: float | None = None,
+    change: Change | None = None,
+    stop_after: float = 30.0,
 ) -> Hanging:
-    title = EASY.wishes[0].title
-    system = SlowRooms(EASY.system(), never_answers_for=[title])
+    """One booking. Its answer comes ``late_by`` seconds later, and so does the booking itself.
+
+    Without ``late_by``, the room is booked at once, and the answer never comes.
+    """
+    system = SlowRooms(EASY.system(), books_after=late_by or 0.0, never_answers=late_by is None)
     options = agent_options(make_server(system, MEMBER), MEMBER, Settings.model_construct())
     with Lab(PlayedModel()) as lab:
         with anyio.move_on_after(stop_after) as limit:
             await run_agent(lab.seal(change(options) if change else options), EASY.request)
+        await system.settle()
         calls = tool_calls(lab.api.requests[-1])
     booked = [c for c in calls if c.name == "create_booking"]
     # When the lab stops the run, Claude Code still answers the open call. That isn't part of it.

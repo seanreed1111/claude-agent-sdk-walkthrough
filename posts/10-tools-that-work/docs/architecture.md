@@ -168,7 +168,7 @@ All of them are in `jobs.py`.
 
 ## 10. The `lesson` command
 
-`main` (`src/tools_that_work/cli.py::171`) has seven commands. `start` copies `step_0.py` and never overwrites. `run` plays one job with your file or an answer, and can change the model's character or play twice. `tools` prints the definitions out of the first request, with the docstring of your inputs if there is one (`src/tools_that_work/cli.py::82`). `check` starts pytest as a subprocess (`src/tools_that_work/cli.py::109`). `answer` is a diff of two answers (`src/tools_that_work/cli.py::126`). `steps` plays `MAIN` with every answer (`src/tools_that_work/cli.py::97`). `further` plays the two steps of the blog post (`src/tools_that_work/further/show.py::43`, `src/tools_that_work/further/show.py::89`).
+`main` (`src/tools_that_work/cli.py::171`) has seven commands. `start` copies `step_0.py` and never overwrites. `run` plays one job with your file or an answer, and can change the model's character or play twice. `tools` prints the definitions out of the first request, with the docstring of your inputs if there is one (`src/tools_that_work/cli.py::82`). `check` starts pytest as a subprocess (`src/tools_that_work/cli.py::109`). `answer` is a diff of two answers (`src/tools_that_work/cli.py::126`). `steps` plays `MAIN` with every answer (`src/tools_that_work/cli.py::97`). `further` plays the two steps of the blog post (`src/tools_that_work/further/show.py::41`, `src/tools_that_work/further/show.py::86`).
 
 It works from this folder only, because your copy and the checks aren't part of the package.
 
@@ -189,17 +189,18 @@ flowchart LR
     N --> M
 ```
 
-The search belongs to Claude Code. It compares words, and nothing in it is scripted here. So `find_tools` (`src/tools_that_work/further/lab.py::196`) can tell without a real model whether your tools are found.
+The search belongs to Claude Code. It compares words, and nothing in it is scripted here. So `find_tools` (`src/tools_that_work/further/lab.py::201`) can tell without a real model whether your tools are found.
 
-**Step 8** (`src/tools_that_work/further/step_8.py::109`) is step 6 for a booking system that is slow:
+**Step 8** (`src/tools_that_work/further/step_8.py::118`) is step 6 for a booking system that is slow:
 
 - `find_free_rooms` is marked with `ONLY_READS`, so Claude Code sends several calls at once. `in_a_thread` inside `rooms_server` keeps the blocking client from holding up the event loop, which would undo that.
-- Each question to the system has a limit, `PATIENCE`. When a booking takes too long, the model reads the same sentence as in step 5.
-- `with_a_last_limit` (`src/tools_that_work/further/step_8.py::102`) sets Claude Code's own limit, for a tool that has none.
+- Each question to the system has a limit, `PATIENCE`. When it's over, `TooSlow` becomes a sentence that says that nothing was changed.
+- `book_once` sends a booking once. `asyncio.wait` stops waiting without cancelling the request, and a second call for the same wish waits for the first request. So a late answer doesn't lead to a second booking. This holds within one run. Across two runs, only a key that the booking system accepts once would help.
+- `with_a_last_limit` (`src/tools_that_work/further/step_8.py::111`) sets Claude Code's own limit, for a tool that has none. It can't end a function that blocks.
 
-A thread can't be stopped. After the limit, the question goes on in the background, and its answer is thrown away. So give the client a limit of its own, too.
+A thread can't be stopped. After the limit, the question goes on in the background, and its answer is thrown away. So give the client a limit of its own for questions, too.
 
-`SlowRooms` (`src/tools_that_work/further/slow_rooms.py::14`) plays the system. `VisitModel` (`src/tools_that_work/further/lab.py::76`) plays the model for step 7. It knows that a garage is for parking, as a real model does, and it searches only once, which a real model may not.
+`SlowRooms` (`src/tools_that_work/further/slow_rooms.py::13`) plays the system. A booking that it was sent arrives even if the call is cancelled, as with a real one. `VisitModel` (`src/tools_that_work/further/lab.py::76`) plays the model for step 7. It knows that a garage is for parking, as a real model does, and it searches only once, which a real model may not.
 
 ## 12. What this can't show
 

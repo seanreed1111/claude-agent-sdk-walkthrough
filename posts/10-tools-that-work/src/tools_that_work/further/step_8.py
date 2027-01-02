@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,6 +35,10 @@ ADVICE = {
     "closed": f"The office is open from {OPENS:%H:%M} to {CLOSES:%H:%M}. Ask for another time.",
 }
 
+NOT_YET = (
+    "No answer yet. I've sent it once, and I'm still waiting. Send the same call again to hear "
+    "more. If it's still open after that, tell the person to look in the calendar."
+)
 NO_ANSWER = "No answer, so it may be booked or not. Send the same call again, and I'll look first."
 NOT_NOW = (
     "The booking system didn't answer. Nothing was changed. Ask once more, and if that fails too, "
@@ -99,6 +104,10 @@ class NewBooking(When):
     title: str = Field(description="What it's for, in the person's words")
 
 
+class TooSlow(Exception):
+    """A question took too long. Nothing was sent that changes anything."""
+
+
 def with_a_last_limit(
     options: ClaudeAgentOptions, milliseconds: int = LAST_LIMIT_MS
 ) -> ClaudeAgentOptions:
@@ -111,8 +120,23 @@ def rooms_server(system: RoomSystem, member: str) -> McpSdkServerConfig:
 
     async def in_a_thread[T](ask: Callable[[], T]) -> T:
         """The system's client blocks until it has an answer. Here it blocks nobody else."""
-        with anyio.fail_after(PATIENCE):  # raises TimeoutError
+        with anyio.move_on_after(PATIENCE):
             return await anyio.to_thread.run_sync(ask, abandon_on_cancel=True)
+        raise TooSlow
+
+    on_its_way: dict[Booking, asyncio.Task[None]] = {}  # sent, and not answered yet
+
+    async def book_once(booking: Booking) -> bool:
+        """Sends the booking, or goes on waiting for the one that was sent. False: no answer yet."""
+        wish = replace(booking, room="")
+        sent = on_its_way.get(wish) or asyncio.create_task(system.book(booking))
+        on_its_way[wish] = sent
+        answered, _ = await asyncio.wait({sent}, timeout=PATIENCE)  # doesn't cancel it
+        if not answered:
+            return False
+        del on_its_way[wish]
+        sent.result()  # raises what the booking system raised
+        return True
 
     def _never_possible(need: Need) -> str | None:
         """Say it here, before the model has picked a room that it can't book."""
@@ -155,7 +179,7 @@ def rooms_server(system: RoomSystem, member: str) -> McpSdkServerConfig:
             found = await in_a_thread(lambda: free_rooms(**need.model_dump()))
         except ValidationError as exc:
             return _not_valid(exc, Need)
-        except TimeoutError:
+        except TooSlow:
             return _text(NOT_NOW, is_error=True)
         except Exception:
             return _broken()
@@ -182,13 +206,15 @@ def rooms_server(system: RoomSystem, member: str) -> McpSdkServerConfig:
                 others = (await in_a_thread(lambda: others_like(booking)))[:MOST]
                 names = ", ".join(room.id for room in others) or "none"
                 return _text(f"{booking.room} is taken. Free instead: {names}", is_error=True)
-            with anyio.fail_after(PATIENCE):
-                await system.book(booking)
+            if not await book_once(booking):
+                return _text(NOT_YET, is_error=True)
         except ValidationError as exc:
             return _not_valid(exc, NewBooking)
         except Refused as exc:
             return _text(ADVICE.get(exc.code, f"Refused: {exc.code}"), is_error=True)
-        except TimeoutError:
+        except TooSlow:
+            return _text(NOT_NOW, is_error=True)
+        except TimeoutError:  # the system's own
             return _text(NO_ANSWER, is_error=True)
         except Exception:
             return _broken()
