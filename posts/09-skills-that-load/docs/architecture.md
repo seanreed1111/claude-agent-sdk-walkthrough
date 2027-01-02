@@ -180,18 +180,23 @@ It works from this folder only, because your copy and the checks aren't part of 
 
 **Step 7** (`src/skills_that_load/further/step_7/agent.py::31`) is for a conversation that gets summed up. Claude Code puts an open skill back afterwards, up to 5,000 tokens of it, and tells the model when it has cut one. `_note_summary` (`src/skills_that_load/further/step_7/agent.py::66`) runs before the summary and marks every open skill. Until the model has opened them again, `_guard` refuses a refund. It doesn't know which ones were cut, so it asks for all of them.
 
-**Step 8** (`src/skills_that_load/further/step_8/agent.py::38`) is for a plugin from somebody else:
+**Step 8** (`src/skills_that_load/further/step_8/agent.py::43`) is for a plugin from somebody else:
 
-- `NO_COMMANDS` (`src/skills_that_load/further/step_8/agent.py::30`) switches off the hooks that a plugin or a skill brings, and commands inside the text of a skill. Hooks that the program registers are functions, and stay on.
-- `_guard_read` (`src/skills_that_load/further/step_8/agent.py::98`) checks each path itself, because `allowed-tools` in a skill goes past the rule in the agent's own `allowed_tools`, and not past a hook.
+- `SETTINGS` (`src/skills_that_load/further/step_8/agent.py::28`) switches off the hooks that a plugin or a skill brings, and commands inside the text of a skill. Hooks that the program registers are functions, and stay on. Its deny rules are for `@/some/file` in the text of a skill, which brings the file along without asking any hook.
+- `_guard_read` (`src/skills_that_load/further/step_8/agent.py::103`) checks each path itself, because `allowed-tools` in a skill goes past the rule in the agent's own `allowed_tools`, and not past a hook. It only sees calls that the model makes.
 - `strict_mcp_config=True` in `base_options` keeps out a plugin's MCP server.
-- `what_it_brings` (`src/skills_that_load/further/what_it_brings.py::15`) isn't part of the agent. It lists everything in a plugin that is more than a name, a description and a text, for a person to read and for a test to hold on to.
+- `what_it_brings` (`src/skills_that_load/further/what_it_brings.py::16`) isn't part of the agent. It lists everything in a plugin that is more than a name, a description and a text, for a person to read and for a test to hold on to.
 
 `parcels_plugin/` is the made-up plugin from somebody else. Its command only makes an empty file in the lab's temporary folder. The lab adds it with `with_a_plugin_from` (`src/skills_that_load/lab.py::246`), and `Played.left_behind` shows whether the command ran.
 
 For the long day, `DeskWithLongMails` (`src/skills_that_load/lab.py::125`) makes each ticket about 18,000 characters long, `with_a_small_window` (`src/skills_that_load/lab.py::240`) sets the smallest window that Claude Code accepts, and `add_notes_before_the_rules` (`src/skills_that_load/lab.py::287`) makes a skill too long to come back whole. The played model ignores Claude Code's note about the cut, which a real model may well follow.
 
-Limits of step 8: it guards `Read` because that is the only tool whose reach a skill could widen here. An agent with more tools needs a guard for each of them. And the text of a skill is still an instruction to the model, which no setting can check.
+Limits of step 8:
+
+- It guards `Read` because that is the only tool whose reach a skill could widen here. An agent with more tools needs a guard for each of them.
+- The deny rules name a few places where secrets usually are. Any other file that the program can read can still come along with an `@` in a skill's text. `what_it_brings` lists those, and a person has to look.
+- A plugin can put an output style into every request, take tools away with `disallowed-tools`, or start another agent from its `settings.json`. Nothing in the agent stops that, and the list names the files.
+- The text of a skill is an instruction to the model, which no setting can check.
 
 ## 11. What this can't show
 

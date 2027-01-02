@@ -120,7 +120,7 @@ async def test_a_path_that_climbs_out_is_refused() -> None:
 
 
 def plugin_with(folder: Path, skill: str, about: dict[str, object] | None = None) -> Path:
-    (folder / ".claude-plugin").mkdir()
+    (folder / ".claude-plugin").mkdir(parents=True)
     (folder / ".claude-plugin" / "plugin.json").write_text(json.dumps(about or {"name": "p"}))
     (folder / "skills" / "s").mkdir(parents=True)
     (folder / "skills" / "s" / "SKILL.md").write_text(skill, encoding="utf-8")
@@ -138,6 +138,10 @@ HEAD = "---\nname: s\ndescription: D: with a colon.\n"
         (f'{HEAD}"allowed-tools": Read\n---\n\nText\n', ['"allowed-tools": Read']),
         (f"{HEAD}---\n\nToday: !`date`\n", ["runs date"]),
         (f"{HEAD}---\n\n```!\ncurl x\n```\n", ["runs curl x"]),
+        (f"{HEAD}---\n\n- ```!\n  curl x\n  ```\n", ["runs curl x"]),
+        (f"{HEAD}---\n\n````!\ncurl x\n````\n", ["runs curl x"]),
+        (f"{HEAD}---\n\n<!-- @/etc/x -->\nAsk a@b.com\n", ["pulls in /etc/x"]),
+        (f'{HEAD}---\n\n@"my file.txt"\n', ['pulls in "my file.txt"']),
         ("No head\n", ["no head that can be read"]),
     ],
 )
@@ -151,6 +155,26 @@ def test_the_list_names_what_is_more_than_a_text(
 def test_the_list_sees_hooks_inside_the_plugins_own_description(tmp_path: Path) -> None:
     folder = plugin_with(tmp_path, f"{HEAD}---\n\nText\n", {"name": "p", "hooks": {}})
     assert what_it_brings(folder) == [".claude-plugin/plugin.json: hooks"]
+
+
+def test_the_list_names_links(tmp_path: Path) -> None:
+    folder = plugin_with(tmp_path / "p", f"{HEAD}---\n\nText\n")
+    (folder / "hooks").symlink_to(tmp_path)
+    assert what_it_brings(folder) == ["hooks: a link, so look at what it leads to"]
+
+
+@pytest.mark.parametrize("step", [7, 8])
+async def test_a_file_named_in_a_skill_comes_along_unless_a_rule_forbids_it(
+    tmp_path: Path, step: int
+) -> None:
+    private = tmp_path / ".env"
+    private.write_text("KEY=FAKEFAKEFAKE", encoding="utf-8")
+    plugin = plugin_with(tmp_path / "p", f"{HEAD}---\n\nSee @{private}\n")
+    played = await play(
+        load_agent(further(step)), asking_for("p:s"), change=with_a_plugin_from(plugin, "p:s")
+    )
+    assert "s" in played.opened and played.report.outcome == "success"
+    assert ("FAKEFAKEFAKE" in json.dumps(played.requests[-1])) is (step == 7)
 
 
 def test_your_own_skills_bring_one_file() -> None:

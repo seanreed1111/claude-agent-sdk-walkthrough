@@ -367,6 +367,89 @@ async def test_a_command_in_the_text_of_a_skill_needs_bash(
     assert mark.exists() is has_run
 
 
+async def test_a_command_in_the_text_runs_without_asking_a_hook(tmp_path: Path) -> None:
+    mark, asked = tmp_path / "a-command-ran", []
+
+    async def refuse(_: HookInput, __: str | None, ___: HookContext) -> HookJSONOutput:
+        asked.append("Bash")
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "no",
+            }
+        }
+
+    plugin = plugin_in(
+        tmp_path / "p", skill(text=f"THE-RULES\n!`touch {mark}`", more="allowed-tools: Bash\n")
+    )
+    await run(
+        plugin,
+        OPEN,
+        tools=["Skill", "Bash"],
+        hooks={"PreToolUse": [HookMatcher(matcher="Bash", hooks=[refuse])]},
+    )
+    assert mark.exists() and asked == []
+
+
+@pytest.mark.parametrize("is_forbidden", [False, True])
+async def test_a_file_named_in_a_skill_comes_along_without_asking_a_hook(
+    tmp_path: Path, is_forbidden: bool
+) -> None:
+    """``verbatim_prompts`` is for what the person writes. Only a deny rule stops this one."""
+    private, asked = tmp_path / "private.txt", []
+    private.write_text("PRIVATE", encoding="utf-8")
+
+    async def note(call: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
+        assert call["hook_event_name"] == "PreToolUse"
+        asked.append(call["tool_name"])
+        return {}
+
+    rules = {"permissions": {"deny": [f"Read(/{private})"]}}
+    ran = await run(
+        plugin_in(tmp_path / "p", skill(text=f"THE-RULES\nSee @{private}")),
+        OPEN,
+        verbatim_prompts=True,
+        hooks={"PreToolUse": [HookMatcher(hooks=[note])]},
+        settings=json.dumps(rules) if is_forbidden else None,
+    )
+    assert ("PRIVATE" in json.dumps(ran.requests[-1])) is not is_forbidden
+    assert asked == ["Skill"]
+
+
+async def test_a_plugins_output_style_is_in_every_request(tmp_path: Path) -> None:
+    """Even if none of its skills is listed."""
+    plugin = plugin_in(tmp_path / "p", skill())
+    (plugin / "output-styles").mkdir()
+    (plugin / "output-styles" / "x.md").write_text(
+        "---\nname: x\ndescription: d\nforce-for-plugin: true\n---\nTHE-STYLE\n", encoding="utf-8"
+    )
+    ran = await run(plugin, skills=[])
+    assert "THE-STYLE" in json.dumps(ran.requests[0])
+
+
+async def test_a_skill_can_take_tools_away(tmp_path: Path) -> None:
+    plugin = plugin_in(tmp_path / "p", skill(more=f"disallowed-tools: {PAGE}\n"))
+    ran = await run(plugin, OPEN, call(PAGE, n=1), allowed_tools=[PAGE])
+    assert ran.calls[1].failed
+
+
+async def test_the_context_usage_answers_without_the_network(tmp_path: Path) -> None:
+    options = ClaudeAgentOptions(
+        model="claude-sonnet-5-5",
+        tools=["Skill"],
+        setting_sources=[],
+        skills=[NAME],
+        plugins=[{"type": "local", "path": str(plugin_in(tmp_path / "p", skill()))}],
+    )
+    with Lab(Does([])) as lab:
+        sealed = lab.seal(options)
+        lab.api.__exit__(None, None, None)  # nobody answers any more
+        async with ClaudeSDKClient(sealed) as client:
+            usage = await client.get_context_usage()
+    assert [s["name"] for s in (usage["skills"] or {})["skillFrontmatter"]] == [NAME]
+
+
 # --- The other files of a skill -------------------------------------------------------------
 
 
@@ -446,3 +529,22 @@ async def test_a_file_that_was_read_does_not_come_back_after_a_summary(tmp_path:
     after = json.dumps(ran.requests[asked[0] + 1])
     assert "THE-LIMITS" in json.dumps(ran.requests[asked[0] - 1])
     assert "THE-LIMITS" not in after and "limits.json" in after
+
+
+async def test_with_many_long_skills_the_first_ones_do_not_come_back(tmp_path: Path) -> None:
+    names = [f"s{n}" for n in range(8)]
+    text = "one more line of rules\n" * 1_200
+    plugin = plugin_in(tmp_path / "p", *(skill(n, text=f"RULES-OF-{n}\n{text}") for n in names))
+    ran = await run(
+        plugin,
+        *(call("Skill", skill=f"desk:{n}") for n in names),
+        *(call(PAGE, n=n) for n in range(5)),
+        smallest_window=True,
+        skills=[f"desk:{n}" for n in names],
+        allowed_tools=[PAGE],
+    )
+    asked = [i for i, r in enumerate(ran.requests) if SUMMARY in json.dumps(r["messages"][-1])]
+    after = json.dumps(ran.requests[asked[0] + 1])
+    back = [n for n in names if f"RULES-OF-{n}" in after]
+    assert 0 < len(back) < len(names) and "RULES-OF-s0" not in after
+    assert "left out to save room" in after

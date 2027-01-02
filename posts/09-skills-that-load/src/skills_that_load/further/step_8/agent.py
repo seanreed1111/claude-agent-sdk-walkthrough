@@ -25,9 +25,14 @@ from skills_that_load.tools import REFUND
 
 HERE = Path(__file__).resolve().parent  # also the plugin: .claude-plugin/plugin.json and skills/
 SKILLS = ["desk:refund-rules", "desk:damaged-parcels"]
-# A plugin's or a skill's own hooks are commands that run on your machine. Yours are functions, and
-# they stay on. The second one is for commands inside a skill's text.
-NO_COMMANDS = {"disableAllHooks": True, "disableSkillShellExecution": True}
+SETTINGS = {
+    # A plugin's or a skill's own hooks are commands that run on your machine. Yours are functions,
+    # and they stay on.
+    "disableAllHooks": True,
+    "disableSkillShellExecution": True,  # commands inside a skill's text
+    # "@/some/file" in a skill's text brings the file along, and no hook is asked. Only this is.
+    "permissions": {"deny": ["Read(//**/.env)", "Read(~/.ssh/**)", "Read(~/.aws/**)"]},
+}
 LIMITS = HERE / "skills" / "refund-rules" / "limits.json"  # the model reads the same file
 
 
@@ -49,7 +54,7 @@ class Agent:
             plugins=[{"type": "local", "path": str(HERE)}],
             tools=["Skill", "Read"],  # without "Skill", the model isn't told that there are skills
             allowed_tools=[*base.allowed_tools, f"Read(/{HERE}/skills/**)"],  # "//" is the root
-            settings=json.dumps(NO_COMMANDS),
+            settings=json.dumps(SETTINGS),
             skills=SKILLS,  # by name. "all" would add the ones that Claude Code brings along
             hooks={
                 "PreToolUse": [
@@ -96,7 +101,7 @@ class Agent:
         return {}
 
     async def _guard_read(self, call: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
-        """A skill can allow itself a tool. A hook that says no is stronger."""
+        """A skill can allow itself a tool. Against a call of the model's, this hook is stronger."""
         assert call["hook_event_name"] == "PreToolUse"
         if belongs_to_a_skill(call["tool_input"]["file_path"]):
             return {}
