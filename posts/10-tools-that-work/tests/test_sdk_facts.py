@@ -288,3 +288,102 @@ async def test_with_tool_search_the_model_sees_only_the_names() -> None:
     ran = await run([echo("a", {"day": str})], tools=["ToolSearch"])
     definition = our_tools(ran.requests[0]).get("a")
     assert definition is None or definition["defer_loading"]
+
+
+async def test_with_the_default_tools_yours_are_held_back_too() -> None:
+    definition = our_tools((await run([echo("a", {})], tools=None)).requests[0]).get("a")
+    assert definition is None or definition["defer_loading"]
+
+
+async def test_a_group_of_tools_can_be_taken_away_by_the_start_of_its_name() -> None:
+    own = [echo(name, {}) for name in ("parking_book", "parking_cancel", "lunch_book")]
+    ran = await run(own, disallowed_tools=["mcp__rooms__parking_*"])
+    assert our_tools(ran.requests[0]).keys() == {"lunch_book"}
+
+
+async def test_a_server_can_be_exempt_from_the_search() -> None:
+    server = {**create_sdk_mcp_server("rooms", tools=[echo("a", {"day": str})]), "alwaysLoad": True}
+    ran = await run([], tools=["ToolSearch"], mcp_servers={"rooms": server})
+    assert not our_tools(ran.requests[0])["a"].get("defer_loading")
+
+
+async def test_a_search_brings_the_tool_in_full_or_says_that_nothing_fits() -> None:
+    look = [[call("ToolSearch", query=words)] for words in ("say", "projector")]
+    ran = await run([echo("a", {"day": str})], *look, tools=["ToolSearch"])
+    assert "a" in our_tools(ran.requests[1])
+    assert "No matching deferred tools found" in str(ran.requests[2]["messages"][-1])
+
+
+async def test_a_tool_that_was_never_looked_up_can_be_called_with_the_right_inputs() -> None:
+    heard: list[dict[str, Any]] = []
+    tools = [echo("a", {"day": str}, heard)]
+    ran = await run(tools, [asks("a", day="x")], [asks("a")], tools=["ToolSearch"])
+    right, wrong = ran.calls
+    assert not right.failed and heard == [{"day": "x"}]
+    assert wrong.failed and "input schema was not in your prompt" in wrong.result
+
+
+async def test_a_function_that_blocks_holds_up_the_others() -> None:
+    """Even if it promises to read only. All your tools share one event loop."""
+    busy, most = 0, 0
+
+    @tool("a", "Wait.", {"n": int}, annotations=ToolAnnotations(readOnlyHint=True))
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        nonlocal busy, most
+        busy += 1
+        most = max(most, busy)
+        time.sleep(0.2)  # noqa: ASYNC251 - like a client that was written before async
+        busy -= 1
+        return text("fine")
+
+    await run([a], [asks("a", n=n) for n in range(3)])
+    assert most == 1
+
+
+async def test_a_function_that_blocks_cannot_be_stopped_by_the_limit() -> None:
+    """The limit is over after a second. The whole program stands still until the function ends."""
+
+    @tool("a", "Wait.", {})
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        time.sleep(3)  # noqa: ASYNC251 - like a client that was written before async
+        return text("fine")
+
+    began = time.monotonic()
+    ran = await run([a], [asks("a")], env={"MCP_TOOL_TIMEOUT": "1000"})
+    assert time.monotonic() - began >= 3
+    assert "timed out after 1s" in ran.calls[0].result
+
+
+async def test_in_a_name_part_of_a_word_is_enough_and_in_a_description_it_is_not() -> None:
+    @tool("order_posters", "For the walls.", {})
+    async def order_posters(_: dict[str, Any]) -> dict[str, Any]:
+        return text("fine")
+
+    @tool("print_job", "Prints banners and flyers.", {})
+    async def print_job(_: dict[str, Any]) -> dict[str, Any]:
+        return text("fine")
+
+    words = ("poster", "banner", "banners")
+    look = [[call("ToolSearch", query=word)] for word in words]
+    ran = await run([order_posters, print_job], *look, tools=["ToolSearch"])
+    found = [str(request["messages"][-1]) for request in ran.requests[1:]]
+    assert "order_posters" in found[0]
+    assert "No matching" in found[1]
+    assert "print_job" in found[2]
+
+
+async def test_the_number_of_calls_side_by_side_can_be_limited() -> None:
+    busy, most = 0, 0
+
+    @tool("a", "Wait.", {"n": int}, annotations=ToolAnnotations(readOnlyHint=True))
+    async def a(_: dict[str, Any]) -> dict[str, Any]:
+        nonlocal busy, most
+        busy += 1
+        most = max(most, busy)
+        await anyio.sleep(0.3)
+        busy -= 1
+        return text("fine")
+
+    env = {"CLAUDE_CODE_MAX_TOOL_USE_CONCURRENCY": "2"}
+    await run([a], [asks("a", n=n) for n in range(5)], env=env)
+    assert most == 2
