@@ -11,7 +11,7 @@ The videos are drawn in Python and encoded by ffmpeg, so a changed lesson only n
 On Ubuntu in WSL, you need ffmpeg and the two fonts. uv gets Pillow for the one run:
 
 ```bash
-sudo apt-get install -y ffmpeg fonts-inter fonts-dejavu-core
+sudo apt-get install -y ffmpeg fonts-inter fonts-dejavu-mono
 uv run --no-project --with pillow==13.0.0 videos/lesson_08_long_runs.py --stills /tmp/stills   # pictures, to check the layout
 uv run --no-project --with pillow==13.0.0 videos/lesson_08_long_runs.py                        # the video and its first picture
 ```
