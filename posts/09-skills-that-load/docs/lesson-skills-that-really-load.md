@@ -24,6 +24,10 @@ You get an agent with two skills, watch it pay out money without ever opening th
 
 ## What you'll learn
 
+[![Watch the explainer for this lesson: 58 seconds, silent, with captions](../../../videos/lesson-09-skills-that-really-load-poster.png)](../../../videos/lesson-09-skills-that-really-load.mp4?raw=true)
+
+*Click the picture to download the explainer: 58 seconds, silent, with captions. In your clone it's [`videos/lesson-09-skills-that-really-load.mp4`](../../../videos/lesson-09-skills-that-really-load.mp4). Everything it says is in the text of this lesson.*
+
 An agent can have your guidelines next to it, never open them, and still tell you that it followed them. Four things have to go right before a skill helps: the program finds it, the model is told about it, the model decides to open it, and it can read the files that belong to it. Each of them can fail without an error.
 
 You fix that in six steps, and write each fix yourself:
