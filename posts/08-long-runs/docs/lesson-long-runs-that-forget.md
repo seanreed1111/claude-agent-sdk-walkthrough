@@ -19,6 +19,7 @@ You get an agent that works, watch it break its own rules in a long run, and fix
 - [The whole picture](#the-whole-picture)
 - [Dos and don'ts](#dos-and-donts)
 - [What this lesson can't show](#what-this-lesson-cant-show)
+- [Going further](#going-further)
 - [Try next](#try-next)
 
 ## What you'll learn
@@ -318,7 +319,7 @@ flowchart LR
     H --> N["next request"]
 ```
 
-**Where this stops working.** A hook can add 10,000 characters and no more. Of a longer text, the model gets the first 2,000 characters and the name of a file (0.2.205). With names like these, that's a few hundred folders. On a bigger drive, have the tool answer instead: let `list_folders` return only the folders without a decision. Then there's nothing to put back.
+**Where this stops working.** One hook can add 10,000 characters and no more. Of a longer text, the model gets the first 2,000 characters and the name of a file (0.2.205). With names like these, that's a few hundred folders. On a bigger drive, have the tool answer instead: let `list_folders` return only the folders without a decision. Then there's nothing to put back. [Going further](#going-further) shows it.
 
 That's also why `keep_folder` exists. Keeping a folder changes nothing, so without that tool nobody would know that the agent had made up its mind.
 
@@ -484,10 +485,34 @@ To compare with a larger system: the [loan agent](https://github.com/seanreed111
 - **That a real model follows what you put back.** The checks show that the words are in the request. Step 6 is for the rest.
 - **Other versions.** All of it is tried on claude-agent-sdk 0.2.205 only.
 
+## Going further
+
+This part names two things that the six steps leave open. Both have finished code and a command that shows the difference. [The blog post](https://seanreed1111.github.io/blog/claude-agent-sdk-long-runs-that-forget/) explains them.
+
+**A restart.** What the person said and what they ticked lives in your `Cleaner` object. When the process dies, it's gone, and the SDK's `resume` doesn't bring it back:
+
+```bash
+uv run lesson further restart
+```
+
+```text
+after the restart   Heron   Payroll   if the model ignores rules
+resume only         kept    LOST      1 LOST
+resume and a record kept    kept      kept
+```
+
+**Too much to put back.** One long mail from the person is enough to push the next rule past the 10,000 characters of a hook:
+
+```bash
+uv run lesson further limit
+```
+
+The code is in [`src/long_runs/further/`](../src/long_runs/further/): `resume_only.py` is the obvious way that fails, `pick_up_from_a_record.py` survives a restart, and `more_than_a_hook_can_add.py` does both.
+
 ## Try next
 
-Each of these builds on your finished agent, and none has an answer here:
+Each of these builds on your finished agent:
 
-1. Make `list_folders` in [`tools.py`](../src/long_runs/tools.py) return only undecided folders, and take the progress out of the hook. Check 4 still passes then. What should it say when nothing is left, so that the model doesn't take the answer for a folder?
+1. Build both parts of "Going further" yourself, before you read the finished code. For the second, start with `lists_undecided=True` in [`tools.py`](../src/long_runs/tools.py), and take the progress out of the hook. Check 4 still passes then.
 2. Put the summary's length and the number of compactions in a log line per run, and decide at which number you'd want to be told.
-3. A new process that resumes an old session starts with an empty `self._said` and an empty `self._protected`. Decide where both should live, and who fills them on a resume.
+3. In step 5, the question is only safe as long as the summary or the old session is. Give the agent a tool that writes a question down, and decide what then still belongs in the summary.

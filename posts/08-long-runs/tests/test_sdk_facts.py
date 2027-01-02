@@ -11,7 +11,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
+import anyio
 import pytest
 from claude_agent_sdk import (
     AssistantMessage,
@@ -22,6 +24,8 @@ from claude_agent_sdk import (
     HookJSONOutput,
     HookMatcher,
     Message,
+    ProcessError,
+    ResultError,
     ResultMessage,
     SystemMessage,
     create_sdk_mcp_server,
@@ -31,7 +35,14 @@ from claude_agent_sdk.types import ContextUsageResponse, HookEvent
 
 from long_runs.lab import BUNDLED_CLI, Lab
 from long_runs.scripted_api import Block, Request, call, say
-from long_runs.what_was_sent import asks_for_summary, says, summary_instructions, texts
+from long_runs.what_was_sent import (
+    INTERRUPTED,
+    asks_for_summary,
+    says,
+    summary_instructions,
+    texts,
+    tool_calls,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -375,6 +386,105 @@ async def test_it_can_block_the_summary_and_is_asked_again_each_time() -> None:
 
     run = await read(**on("PreCompact", hook))
     assert not run.summaries and times > 1
+
+
+# --- Going further: a restart ---------------------------------------------------------------------
+
+
+async def talk(lab: Lab, prompt: str, **changes: Any) -> Run:
+    """One prompt in a Claude Code process of its own."""
+    options = ClaudeAgentOptions(
+        model="claude-sonnet-5-5",
+        tools=[],
+        mcp_servers={"book": book(27_000)},
+        allowed_tools=[READ],
+        setting_sources=[],
+    )
+    run = Run(lab.api.requests)
+    async with ClaudeSDKClient(lab.seal(replace(options, **changes))) as client:
+        await client.query(prompt)
+        run.messages = [message async for message in client.receive_response()]
+    return run
+
+
+async def test_a_resumed_session_still_has_what_the_hook_put_back() -> None:
+    hook = adds("SessionStart", "PUT-BACK")
+    with Lab(Reader(14)) as lab:
+        first = await talk(lab, "go", **on(AFTER_COMPACTION, hook, matcher="compact"))
+        assert first.summaries
+        await talk(lab, "go on", resume=first.results[-1].session_id)
+        last = lab.api.requests[-1]
+        assert says(last, "THE-SUMMARY") and says(last, "PUT-BACK") and says(last, "go on")
+
+
+async def test_our_hook_does_not_run_when_a_session_starts_or_is_resumed() -> None:
+    """Even without a matcher. So a resumed session has to get what it needs in the prompt."""
+    sources: list[str] = []
+
+    async def hook(given: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
+        sources.append(cast(dict[str, Any], given)["source"])
+        return {}
+
+    with Lab(Reader(14)) as lab:
+        first = await talk(lab, "go", **on(AFTER_COMPACTION, hook))
+        session = first.results[-1].session_id
+        await talk(lab, "go on", resume=session, **on(AFTER_COMPACTION, hook))
+    assert sources == ["compact"]
+
+
+async def test_a_call_that_was_cut_off_is_reported_as_unknown() -> None:
+    session = str(uuid4())
+    with Lab(Reader(3)) as lab:
+
+        @tool("read_page", "Read one page.", {"n": int})
+        async def read_page(_: dict[str, Any]) -> dict[str, Any]:
+            await anyio.sleep(1)  # the CLI writes its file a little later than it works
+            await lab.kill_claude_code()
+            raise AssertionError("it never gets here")
+
+        server = create_sdk_mcp_server("book", tools=[read_page])
+        with pytest.raises(ProcessError):
+            await talk(lab, "go", mcp_servers={"book": server}, session_id=session)
+        await talk(lab, "go on", resume=session)
+        after = next(r for r in lab.api.requests if says(r, "go on"))
+        (cut_off,) = tool_calls(after)
+        assert cut_off.failed
+        assert INTERRUPTED in cut_off.result and "its outcome is unknown" in cut_off.result
+
+
+async def test_resuming_a_session_that_is_not_on_this_disk_raises() -> None:
+    with Lab(Reader(1)) as lab:
+        with pytest.raises(ResultError) as raised:
+            await talk(lab, "go", resume=str(uuid4()))
+        assert "No conversation found with session ID" in raised.value.errors[0]
+        assert not lab.api.requests
+
+
+# --- Going further: too much to put back -----------------------------------------------------
+
+
+@pytest.mark.parametrize("is_one_matcher", [True, False])
+async def test_the_limit_is_per_hook_and_they_arrive_as_they_finish(is_one_matcher: bool) -> None:
+    def page(name: str, wait: float) -> Callable[..., Any]:
+        async def hook(_: HookInput, __: str | None, ___: HookContext) -> HookJSONOutput:
+            await anyio.sleep(wait)
+            text = f"{name}-BEGIN{'x' * 9_000}{name}-END"
+            output = {"hookEventName": "SessionStart", "additionalContext": text}
+            return cast(HookJSONOutput, {"hookSpecificOutput": output})
+
+        return hook
+
+    hooks = [page("SLOW", 0.5), page("FAST", 0)]
+    matchers = (
+        [HookMatcher(matcher="compact", hooks=hooks)]
+        if is_one_matcher
+        else [HookMatcher(matcher="compact", hooks=[hook]) for hook in hooks]
+    )
+    run = await read(hooks={AFTER_COMPACTION: matchers})
+    (summary,) = run.summaries
+    told = "\n".join(texts(run.requests[summary + 1]))
+    assert "SLOW-END" in told and "FAST-END" in told
+    assert told.index("FAST-BEGIN") < told.index("SLOW-BEGIN")
 
 
 # --- Traps of the lab itself ---------------------------------------------------------------------

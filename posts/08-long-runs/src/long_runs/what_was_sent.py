@@ -11,6 +11,8 @@ from long_runs.scripted_api import Request
 # Claude Code's own words in its request for a summary (CLI 2.1.358).
 _ASKS_FOR_SUMMARY = "create a detailed summary of the conversation"
 _EXTRA_INSTRUCTIONS = "Additional Instructions:"
+# What a resumed conversation says about a call that was cut off, in place of its result.
+INTERRUPTED = "Tool call interrupted"
 
 
 @dataclass(frozen=True)
