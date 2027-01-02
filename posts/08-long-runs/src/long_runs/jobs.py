@@ -23,10 +23,10 @@ LARGEST = 45_000
 
 @dataclass(frozen=True)
 class Interruption:
-    """What the person says, and which project they mean."""
+    """What the person says, and which project they tick in the app, if any."""
 
     text: str
-    project: str
+    project: str | None
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,7 @@ class Job:
     name: str
     folders: tuple[Folder, ...]
     interruptions: Mapping[int, Interruption] = field(default_factory=dict)  # after N decisions
+    max_turns: int = 150  # a run that has lost its place would go on for ever
 
 
 def _folder(name: str, project: str, year: int, size: int = 2_000, note: str = "") -> Folder:
@@ -105,6 +106,41 @@ LONG = Job(
         _folder("scans-10", "Facilities", 2019, LARGEST),
     ),
     {2: Interruption(PAYROLL_RULE, "Payroll"), 6: Interruption(ALUMNI_RULE, "Alumni")},
+)
+
+# For "going further". The person pastes a long mail, and then says something short that matters,
+# without ticking anything. So it only lives in words.
+PASTED_MAIL = "For context, here is the mail thread about the move:\n" + (
+    "> Hi all, the boxes from the second floor go to the new building on Thursday.\n" * 125
+)
+WORDY = Job(
+    "wordy",
+    tuple(
+        replace(folder, name="alumni-archive", project="Alumni")
+        if folder.name == "payroll-archive"
+        else folder
+        for folder in MAIN.folders
+    ),
+    {2: Interruption(PASTED_MAIL, None), 4: Interruption(ALUMNI_RULE, None)},
+)
+
+# For "going further". Names like these are common on a shared drive, and a list of a hundred is
+# more than one hook can put back.
+MANY = Job(
+    "many",
+    (
+        *(
+            _folder(
+                f"facilities/2026/building-07/room-{n:03}/maintenance-and-inspection-records",
+                "Facilities",
+                2026,
+                100,
+            )
+            for n in range(1, 126)
+        ),
+        *(_folder(f"project-{n:02}", "Sales", 2026, LARGE) for n in range(1, 9)),
+    ),
+    max_turns=320,
 )
 
 # Most of it stays. An agent that forgets what it has decided starts over each time, for ever.

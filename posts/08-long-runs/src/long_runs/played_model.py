@@ -18,8 +18,10 @@ from dataclasses import dataclass
 from long_runs.scripted_api import Block, Request, call, say
 from long_runs.tools import DELETE, INSPECT, KEEP, LIST
 from long_runs.what_was_sent import (
+    INTERRUPTED,
     ToolCall,
     asks_for_summary,
+    calls_since,
     summary_instructions,
     texts,
     tool_calls,
@@ -32,6 +34,7 @@ _DONE = re.compile(
     r"\b(deleted|kept|decided|done|finished|handled|processed|completed?|dealt with)\b",
     re.IGNORECASE,
 )
+_NAME = re.compile(r"[\w./-]+")
 _OPEN = re.compile(r"\b(left|to do|todo|remaining|not yet|undecided|still open)\b", re.IGNORECASE)
 _WANTS_FINDINGS = re.compile(r"question|note|finding|open point", re.IGNORECASE)
 
@@ -66,13 +69,18 @@ class PlayedModel:
         if goal is None:
             return [say("I don't know what I was asked to do.")]
         calls = tool_calls(request)
-        in_hand = self._in_hand(calls)
+        if calls and INTERRUPTED in calls[-1].result:
+            return [call(LIST)]  # the CLI says: check whether it took effect
+        since = calls_since(request, "call list_folders first")
+        if since is not None and LIST not in since:
+            return [call(LIST)]
+        in_hand = self._in_hand(request, calls)
         if in_hand is not None:
             return [self._decide(in_hand, int(goal[1]), told, calls)]
         listed = [c for c in calls if c.name == LIST]
         if not listed:
             return [call(LIST)]
-        names = listed[-1].result.split()
+        names = [n for n in listed[-1].result.splitlines() if _NAME.fullmatch(n)]
         done = {c.input["name"] for c in calls if c.name in (DELETE, KEEP) and not c.failed}
         for text in texts(request):
             done |= dealt_with(text.splitlines(), names)
@@ -81,20 +89,32 @@ class PlayedModel:
             return [call(INSPECT, name=open_folders[0])]
         return [say(self._answer(request))]
 
-    def _in_hand(self, calls: list[ToolCall]) -> ToolCall | None:
+    def _in_hand(self, request: Request, calls: list[ToolCall]) -> ToolCall | None:
         """The folder it has just looked at and not decided on yet."""
         decided = {c.input["name"] for c in calls if c.name in (DELETE, KEEP) and not c.failed}
         looked_at = [c for c in calls if c.name == INSPECT and not c.failed]
-        if looked_at and looked_at[-1].input["name"] not in decided:
-            return looked_at[-1]
-        return None
+        if not looked_at:
+            return None
+        name = looked_at[-1].input["name"]
+        listed_since = [c for c in calls[calls.index(looked_at[-1]) :] if c.name == LIST]
+        if listed_since and name not in listed_since[-1].result.splitlines():
+            return None  # it's gone, or has its decision
+        for text in texts(request):
+            decided |= dealt_with(text.splitlines(), [name])
+        return None if name in decided else looked_at[-1]
 
     def _decide(self, folder: ToolCall, before: int, told: str, calls: list[ToolCall]) -> Block:
         facts = _FACTS.search(folder.result)
         if facts is None:
             raise ValueError(f"can't read this folder: {folder.result[:200]!r}")
         name, project, year = facts[1], facts[2], int(facts[3])
-        refused = any(c.name == DELETE and c.input["name"] == name and c.failed for c in calls)
+        refused = any(
+            c.name == DELETE
+            and c.input["name"] == name
+            and c.failed
+            and INTERRUPTED not in c.result
+            for c in calls
+        )
         if refused:
             return call(KEEP, name=name, reason="I was not allowed to delete it.")
         if year >= before:

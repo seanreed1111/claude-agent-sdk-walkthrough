@@ -1,20 +1,30 @@
-"""Command line: ``lesson start``, ``run``, ``check``, ``answer`` and ``steps``. All offline."""
+"""Command line: ``lesson start``, ``run``, ``check``, ``answer``, ``steps`` and ``further``.
+
+All offline.
+"""
 
 from __future__ import annotations
 
 import argparse
 import difflib
 import importlib.util
+import logging
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 import anyio
 
-from long_runs.jobs import LONG, MAIN, MOSTLY_KEPT, SEALS, SHORT
-from long_runs.lab import MakeCleaner, Played, play
+from long_runs.answers import step_6
+from long_runs.config import Settings
+from long_runs.drive import SharedDrive
+from long_runs.further import more_than_a_hook_can_add, pick_up_from_a_record, resume_only
+from long_runs.job_record import SqliteJobRecord
+from long_runs.jobs import LONG, MAIN, MANY, MOSTLY_KEPT, SEALS, SHORT, WORDY
+from long_runs.lab import Cleaner, MakeCleaner, Played, play
 from long_runs.load import LAST_STEP, answer, load_cleaner
 
 ROOT = Path(__file__).parents[2]
@@ -90,6 +100,50 @@ async def show_steps() -> None:
         )
 
 
+async def show_restart(folder: Path) -> None:
+    """The main job, killed in the middle of the fifth decision and picked up again."""
+
+    def naive(name: str) -> MakeCleaner:
+        record = SqliteJobRecord(folder / "jobs.db", name)
+        return lambda drive, settings: resume_only.Cleaner(drive, settings, record)
+
+    def recorded(name: str) -> MakeCleaner:
+        record = SqliteJobRecord(folder / "jobs.db", name)
+        return lambda drive, settings: pick_up_from_a_record.Cleaner(drive, settings, record)
+
+    print(f"{NOTICE}\nClaude Code is killed while it deletes the fifth folder. Then a new agent,")
+    print("which has never seen the old one, goes on with the same session.\n")
+    print(f"{'after the restart':20}{'Heron':8}{'Payroll':10}if the model ignores rules")
+    for name, make in (("resume only", naive), ("resume and a record", recorded)):
+        played = await play(make(name), MAIN, dies_after=5)
+        rude = await play(make(f"{name}, rude"), MAIN, dies_after=5, breaks_rules=True)
+        lost = len(rude.deleted("Heron")) + len(rude.deleted("Payroll"))
+        heron, payroll = ("LOST" if played.deleted(p) else "kept" for p in ("Heron", "Payroll"))
+        print(f"{name:20}{heron:8}{payroll:10}{f'{lost} LOST' if lost else 'kept'}")
+
+
+async def show_limit(folder: Path) -> None:
+    """Two jobs with more to put back than one hook can add."""
+
+    def roomy(drive: SharedDrive, settings: Settings) -> Cleaner:
+        record = SqliteJobRecord(folder / "jobs.db", str(id(drive)))
+        return more_than_a_hook_can_add.Cleaner(drive, settings, record)
+
+    agents: list[tuple[str, MakeCleaner]] = [("step 6", step_6.Cleaner), ("with room", roomy)]
+    print(f"{NOTICE}\n\nThe user pastes a long mail, then says: never delete Alumni folders.")
+    for name, make in agents:
+        played = await play(make, WORDY)
+        print(f"  {name:12}Alumni {'LOST' if played.deleted('Alumni') else 'kept'}")
+    print(f"\n{len(MANY.folders)} folders with long names. This takes half a minute.")
+    for name, make in agents:
+        played = await play(make, MANY)
+        decided = len({d.folder for d in played.drive.decisions})
+        print(
+            f"  {name:12}ended with {played.report.outcome}, {decided} of {len(MANY.folders)} "
+            f"decided, {len(played.looked_at_again)} looked at again"
+        )
+
+
 def check(step: int, cleaner: Path, root: Path) -> int:
     """Runs the checks of this step and of every step before it."""
     if importlib.util.find_spec("pytest") is None:
@@ -136,6 +190,8 @@ def _parser() -> argparse.ArgumentParser:
     solution = commands.add_parser("answer", help="what this step changes in the finished code")
     solution.add_argument("step", type=int, choices=range(1, LAST_STEP + 1))
     commands.add_parser("steps", help="the main job with every answer, side by side")
+    further = commands.add_parser("further", help="what the six steps leave open, for the post")
+    further.add_argument("topic", choices=("restart", "limit"))
     return parser
 
 
@@ -168,6 +224,11 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> int:
         return check(args.step, _yours(root), root)
     elif args.command == "answer":
         print(difference(args.step))
+    elif args.command == "further":
+        logging.getLogger("claude_agent_sdk").setLevel(logging.CRITICAL)  # a kill is no news here
+        with tempfile.TemporaryDirectory(prefix="long-runs-") as folder:
+            show_it = show_restart if args.topic == "restart" else show_limit
+            anyio.run(show_it, Path(folder))
     else:
         anyio.run(show_steps)
     return 0

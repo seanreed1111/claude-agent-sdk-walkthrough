@@ -26,10 +26,16 @@ async def _answer(text: Awaitable[str]) -> Result:
         return {"content": [{"type": "text", "text": str(exc)}], "is_error": True}
 
 
-def drive_server(drive: SharedDrive) -> McpSdkServerConfig:
-    @tool("list_folders", "List every folder that is still on the shared drive.", {})
+def drive_server(drive: SharedDrive, *, lists_undecided: bool = False) -> McpSdkServerConfig:
+    """``lists_undecided`` is for "going further": the list then leaves out what has a decision."""
+    which = "without a decision" if lists_undecided else "that is still on the shared drive"
+
+    @tool("list_folders", f"List every folder {which}.", {})
     async def list_folders(_: dict[str, Any]) -> Result:
-        return {"content": [{"type": "text", "text": "\n".join(drive.names()) or "(none)"}]}
+        decided = {d.folder for d in drive.decisions} if lists_undecided else set()
+        names = [name for name in drive.names() if name not in decided]
+        nothing = "(none: every folder has a decision)" if lists_undecided else "(none)"
+        return {"content": [{"type": "text", "text": "\n".join(names) or nothing}]}
 
     @tool("inspect_folder", "Show a folder's project, last use, note and files.", {"name": str})
     async def inspect_folder(given: dict[str, Any]) -> Result:
