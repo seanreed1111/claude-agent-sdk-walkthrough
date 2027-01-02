@@ -290,6 +290,17 @@ async def test_with_tool_search_the_model_sees_only_the_names() -> None:
     assert definition is None or definition["defer_loading"]
 
 
+async def test_with_the_default_tools_yours_are_held_back_too() -> None:
+    definition = our_tools((await run([echo("a", {})], tools=None)).requests[0]).get("a")
+    assert definition is None or definition["defer_loading"]
+
+
+async def test_a_group_of_tools_can_be_taken_away_by_the_start_of_its_name() -> None:
+    own = [echo(name, {}) for name in ("parking_book", "parking_cancel", "lunch_book")]
+    ran = await run(own, disallowed_tools=["mcp__rooms__parking_*"])
+    assert our_tools(ran.requests[0]).keys() == {"lunch_book"}
+
+
 async def test_a_server_can_be_exempt_from_the_search() -> None:
     server = {**create_sdk_mcp_server("rooms", tools=[echo("a", {"day": str})]), "alwaysLoad": True}
     ran = await run([], tools=["ToolSearch"], mcp_servers={"rooms": server})
