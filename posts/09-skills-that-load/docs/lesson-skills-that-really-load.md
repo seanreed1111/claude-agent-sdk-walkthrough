@@ -235,10 +235,11 @@ A hook is an async function with three arguments, and you register it in `option
 
 ```python
 async def _note_opened(self, call: HookInput, _: str | None, __: HookContext) -> HookJSONOutput:
-    ...         # call["tool_input"] is what the model wrote
-    return {}   # nothing to add, nothing to change
+    ...  # call["tool_input"] is what the model wrote
+    return {}  # nothing to add, nothing to change
 
-hooks={"PostToolUse": [HookMatcher(matcher="Skill", hooks=[self._note_opened])]}
+
+hooks = {"PostToolUse": [HookMatcher(matcher="Skill", hooks=[self._note_opened])]}
 ```
 
 Three details matter:
