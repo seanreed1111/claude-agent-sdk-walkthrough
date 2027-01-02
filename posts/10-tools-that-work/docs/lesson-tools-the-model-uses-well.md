@@ -24,6 +24,10 @@ You get an agent with three tools that all work. It gets six of seven jobs wrong
 
 ## What you'll learn
 
+[![Watch the explainer for this lesson: 58 seconds, silent, with captions](../../../videos/lesson-10-tools-the-model-uses-well-poster.png)](../../../videos/lesson-10-tools-the-model-uses-well.mp4?raw=true)
+
+*Click the picture to download the explainer: 58 seconds, silent, with captions. In your clone it's [`videos/lesson-10-tools-the-model-uses-well.mp4`](../../../videos/lesson-10-tools-the-model-uses-well.mp4). Everything it says is in the text of this lesson.*
+
 A function can be correct and still be a bad tool. The one who calls it can't read your code, can't ask a colleague, and never finds out that it was wrong. You learn to write tools for that caller, in six steps:
 
 1. Say what each input is, and take nothing else.
